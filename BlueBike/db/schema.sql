@@ -1,0 +1,58 @@
+-- Bluebikes availability project: shared SQLite schema.
+-- Every station_id in this database is the Bluebikes station CODE used in the
+-- trip files (e.g. "A32010"), NOT the long GBFS id. stations.gbfs_id maps
+-- between the two for live-feed lookups.
+
+-- One row per station (from the GBFS station_information feed).
+CREATE TABLE IF NOT EXISTS stations (
+    station_id   TEXT PRIMARY KEY,   -- trip-file code, e.g. "A32010"
+    gbfs_id      TEXT UNIQUE,        -- id used by the live GBFS feeds
+    name         TEXT NOT NULL,
+    lat          REAL NOT NULL,
+    lon          REAL NOT NULL,
+    capacity     INTEGER             -- total docks
+);
+
+-- Departures and arrivals per station per hour, built from trip history.
+-- Hours with no trips are stored as 0 (not missing) for any station that had
+-- at least one trip in that month, so models can train on zeros directly.
+CREATE TABLE IF NOT EXISTS hourly_flows (
+    station_id   TEXT NOT NULL,
+    date         TEXT NOT NULL,      -- 'YYYY-MM-DD', Boston local time
+    hour         INTEGER NOT NULL,   -- 0-23, Boston local time
+    day_of_week  INTEGER NOT NULL,   -- 0 = Monday ... 6 = Sunday
+    month        INTEGER NOT NULL,   -- 1-12
+    departures   INTEGER NOT NULL DEFAULT 0,
+    arrivals     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (station_id, date, hour)
+);
+CREATE INDEX IF NOT EXISTS idx_flows_station_dow_hour
+    ON hourly_flows (station_id, day_of_week, hour);
+
+-- Live station counts, saved every few minutes by scripts/collect_gbfs.py.
+CREATE TABLE IF NOT EXISTS status_snapshots (
+    station_id     TEXT NOT NULL,
+    ts             TEXT NOT NULL,    -- when we fetched it, UTC ISO 'YYYY-MM-DDTHH:MM:SSZ'
+    bikes          INTEGER NOT NULL, -- bikes available to rent (incl. e-bikes)
+    ebikes         INTEGER,          -- e-bikes among them, if reported
+    docks          INTEGER NOT NULL, -- empty docks available to return a bike
+    is_renting     INTEGER,          -- 1/0
+    is_returning   INTEGER,          -- 1/0
+    last_reported  INTEGER,          -- station's own report time (unix seconds)
+    PRIMARY KEY (station_id, ts)
+);
+CREATE INDEX IF NOT EXISTS idx_snapshots_ts ON status_snapshots (ts);
+
+-- Every availability prediction the app makes (written by Part 3, read by Part 4).
+CREATE TABLE IF NOT EXISTS predictions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at   TEXT NOT NULL,      -- UTC ISO
+    station_id   TEXT NOT NULL,
+    target_time  TEXT NOT NULL,      -- UTC ISO, when the user plans to arrive
+    bikes_now    INTEGER,            -- live count used (NULL if historical fallback)
+    docks_now    INTEGER,
+    p_bike       REAL NOT NULL,      -- probability >= 1 bike at target_time
+    p_dock       REAL NOT NULL,      -- probability >= 1 empty dock at target_time
+    method       TEXT                -- 'live+model' or 'historical'
+);
+CREATE INDEX IF NOT EXISTS idx_predictions_station ON predictions (station_id, target_time);

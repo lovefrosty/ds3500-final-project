@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Data: the full database and raw downloads are too big for GitHub.
+# data/sample.db IS committed so teammates can start right away.
+data/raw/
+data/bluebikes.db
+*.db-wal
+*.db-shm
+*.log
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
