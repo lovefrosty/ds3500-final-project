@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+.pytest_cache/
+
+# The database is rebuilt from data/raw/ by scripts/load_data.py.
+# data/raw/*.csv IS committed, so everyone works with the same data.
+data/inflation.db
+*.db-journal
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
