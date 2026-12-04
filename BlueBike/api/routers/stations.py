@@ -1,12 +1,13 @@
 """Stations. GET /stations is shared by every page (station dropdowns).
 
-Part 1 (Station Explorer) owns the TODO endpoints below.
+Part 1 (Station Explorer) owns GET /stations/{id}/status.
 """
 import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.deps import get_db
+from bluebike.live import LiveFeedError, get_live_status
 
 router = APIRouter(prefix="/stations", tags=["stations"])
 
@@ -31,11 +32,25 @@ def get_station(station_id: str, conn: sqlite3.Connection = Depends(get_db)):
     return dict(row)
 
 
-# TODO (Part 1): GET /stations/{station_id}/status
-#   Live bikes/docks from bluebike.gbfs, cached ~60 seconds per station.
-#
-# TODO (Part 1): GET /stations/{station_id}/empty-rates
-#   From status_snapshots (open stations only): share of snapshots with
-#   bikes == 0 and docks == 0, grouped by day of week x hour in Boston time,
-#   holidays excluded, with a weekday/weekend fallback under 4 days of data.
-#   Response shape: CONTRACTS.md. Method: README.
+@router.get("/{station_id}/status")
+def get_station_status(station_id: str, conn: sqlite3.Connection = Depends(get_db)):
+    """Live bikes and docks right now (Part 1). Feed is cached ~60 s.
+
+    {station_id, name, capacity, bikes, ebikes, docks, is_renting, is_returning,
+     last_reported, fetched_at}   (times are UTC ISO; last_reported may be null)
+
+    404: unknown station, or the live feed doesn't list it (e.g. out of service).
+    503: the live feed can't be reached.
+    """
+    station = get_station(station_id, conn)  # 404 if unknown
+    try:
+        live = get_live_status(conn, station_id)
+    except LiveFeedError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if live is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No live data for '{station['name']}' right now; it may be out of service.",
+        )
+    return {"station_id": station_id, "name": station["name"],
+            "capacity": station["capacity"], **live}
