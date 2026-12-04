@@ -13,11 +13,57 @@ Streamlit → HTTP → FastAPI → SQLite + trained model.
 ## Team and features
 | Part | Feature | Owner | Branch | Test |
 |---|---|---|---|---|
-| 0 | Data foundation: station loader, station-count history (BU log import), trip-history pipeline | Kai | `main` | `tests/test_trips.py`, `tests/test_gbfs_and_db.py` |
-| 1 | Station Explorer: live status + how often a station runs empty/full, by day of week and hour | Kai | `feature/station-explorer` | `tests/test_explorer.py` |
-| 2 | Demand model: hourly departures/arrivals forecast | _TBD_ | `feature/forecast` | `tests/test_forecast.py` |
-| 3 | Availability: % chance of a bike / a dock | _TBD_ | `feature/availability` | `tests/test_availability.py` |
-| 4 | Prediction history + accuracy check | _TBD_ | `feature/history` | `tests/test_history.py` |
+| 0 | Data foundation: station list, station-count history (BU log import), trip-history pipeline | Kai | `main` | `tests/test_trips.py`, `tests/test_gbfs_and_db.py` |
+| 1 | Station Explorer: live bikes/docks + how often a station runs empty/full | Kai | `feature/station-explorer` | `tests/test_explorer.py` |
+| 2 | Demand model: how many bikes leave and arrive, by station and hour | _TBD_ | `feature/forecast` | `tests/test_forecast.py` |
+| 3 | Availability: % chance of finding a bike / a dock | _TBD_ | `feature/availability` | `tests/test_availability.py` |
+| 4 | Accuracy check: are our % chances right? | _TBD_ | `feature/accuracy` | `tests/test_accuracy.py` |
+| All | Final polish: consistent look, home page, demo prep | Everyone | short branches off `main` | n/a |
+
+## What each feature does
+Each feature has its own API endpoint, Streamlit page, test, branch and PR.
+
+### Part 1: Station Explorer (Kai)
+**User:** picks a station → sees bikes and docks right now, plus heatmaps of how
+often it's empty or full by day of week and hour.
+- Live counts: one call to the GBFS feed per request, cached ~60 s.
+- Empty/full rates: from `status_snapshots` (see "How we measure..." below).
+- Endpoints: `GET /stations/{id}/status`, `GET /stations/{id}/empty-rates`
+
+### Part 2: Demand model (Arnav)
+**User:** picks a station and a date → sees expected departures and arrivals for each hour.
+- Trained on `hourly_flows` (trip history).
+- **Train on trips before Oct 7, 2026** so Part 4 can test on Oct 7 – Dec 3
+  without the model having seen those weeks.
+- Must beat a simple baseline: the historical average for that station, day of week and hour.
+- Provides `predict_rates(station_id, target_dt)` for Part 3.
+- Endpoint: `GET /forecast`
+
+### Part 3: Availability (Patty)
+**User:** picks a station and a time → sees % chance of finding a bike and % chance of finding a dock.
+- Starts from the live count (Part 1's lookup), applies Part 2's rates for the
+  minutes until the target time, simulates many times, reports the share of
+  runs with ≥ 1 bike and ≥ 1 empty dock.
+- More than ~3 hours out: uses Part 1's empty/full rate for that day and hour instead.
+- Saves every prediction to the `predictions` table.
+- Puts the simulation in `bluebike/simulate.py` as a plain function so Part 4 can reuse it.
+- Endpoint: `GET /availability`
+
+### Part 4: Accuracy check
+**User:** picks a station (or all) and a time horizon (15 / 30 / 60 min) → sees how
+accurate our % chances have been.
+- **Backtest on our 8 weeks of snapshots:** pick past moments, use the snapshot at
+  that moment as the "live" count, run Part 3's simulation with Part 2's rates,
+  then check the snapshot at the target time: was there really a bike? A dock?
+- Shows a calibration table/chart: "When we said 70–80%, there was a bike 74% of the time."
+- Compares against a simple baseline ("there's a bike now, so there'll be one later")
+  to show whether the model adds anything.
+- Saves backtest results to `predictions` with `method = 'backtest'`.
+- Endpoints: `GET /accuracy`, `GET /accuracy/summary`
+
+### Final polish (everyone, last 1–2 days)
+Consistent colors and layout across pages, a clear home page, and a demo run-through.
+Stretch goal if there's time: a map of nearby stations colored by chance of finding a bike.
 
 See **[CONTRACTS.md](CONTRACTS.md)** for the shared tables, function signatures and endpoints.
 
