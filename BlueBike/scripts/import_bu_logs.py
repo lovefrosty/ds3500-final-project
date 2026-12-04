@@ -13,9 +13,9 @@ Coverage (checked 2026-12-04): sparse before 2026-10-07; about every 10 min,
 24/7, from 10-07 to ~11-22; growing gaps after that; only a few dozen
 snapshots a day in December. Use our own collector for December.
 
-Downloads are cached in data/raw/bu-logs/ (not committed: the Bluebikes data
-license doesn't allow redistributing the raw data as a stand-alone dataset).
-Rerunning is safe; duplicate rows are ignored.
+Downloads are cached in data/raw/bu-logs/, which is committed to the repo, so
+days already there are not downloaded again. Rerunning is safe; duplicate rows
+are ignored.
 """
 import _path  # noqa: F401
 

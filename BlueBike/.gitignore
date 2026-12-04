@@ -4,9 +4,11 @@ __pycache__/
 .venv/
 .pytest_cache/
 
-# Data: the full database and raw downloads are too big for GitHub.
+# Data: the full database and trip-file downloads are too big for GitHub.
 # data/sample.db IS committed so teammates can start right away.
-data/raw/
+# data/raw/bu-logs/ (live station-status CSVs, ~10 MB/day) IS committed.
+data/raw/*
+!data/raw/bu-logs/
 data/bluebikes.db
 *.db-wal
 *.db-shm

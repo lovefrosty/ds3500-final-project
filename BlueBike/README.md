@@ -76,7 +76,7 @@ pytest
   "Running on Empty" team, https://github.com/AdhamKhouly/bluebikes-logger.
   Bluebikes data is used under the Bluebikes Data License Agreement
   (https://bluebikes.com/data-license-agreement) for non-commercial analysis;
-  the raw files are downloaded by script and not redistributed in this repo.
+  The daily CSVs (Oct 7 to Dec 3) are included in `data/raw/bu-logs/`.
 
 ## Limitations
 - The model doesn't see rebalancing trucks that move bikes between stations.
