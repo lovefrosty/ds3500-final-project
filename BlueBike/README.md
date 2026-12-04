@@ -44,6 +44,17 @@ caffeinate -i python scripts/collect_gbfs.py   # live snapshots every 5 min; lea
 - Trip files come from https://s3.amazonaws.com/hubway-data/ (`YYYYMM-bluebikes-tripdata.zip`)
   and are cached in `data/raw/`. Pick months: `python scripts/build_flows.py 202510 202511`.
 - The collector only records while it runs; snapshots start from when we launched it.
+
+**Earlier snapshot history (another team's log):**
+```bash
+python scripts/import_bu_logs.py                                   # 2026-10-07 to yesterday
+python scripts/import_bu_logs.py --start 2026-10-07 --end 2026-11-22   # densest stretch only
+```
+Imports ~10-minute snapshots logged since Sept 2026 by a BU BA780 team
+([AdhamKhouly/bluebikes-logger](https://github.com/AdhamKhouly/bluebikes-logger),
+from the [Running on Empty](https://github.com/qigrace-ui/bluebikes-running-on-empty) project).
+Coverage is near-complete from Oct 7 to about Nov 22 and thin in December,
+so our own collector covers December. Adds roughly 10 MB to the database per day imported.
 - `python scripts/make_sample_db.py` rebuilds `data/sample.db` from the full database.
 
 ## Run the app
@@ -61,6 +72,11 @@ pytest
 ## Data sources
 - Bluebikes trip history and station data: https://bluebikes.com/system-data
 - Live station status (GBFS): https://gbfs.bluebikes.com/gbfs/gbfs.json
+- Historical station status, Sept–Dec 2026: logged by Adham Elkhouly and the BU BA780
+  "Running on Empty" team, https://github.com/AdhamKhouly/bluebikes-logger.
+  Bluebikes data is used under the Bluebikes Data License Agreement
+  (https://bluebikes.com/data-license-agreement) for non-commercial analysis;
+  the raw files are downloaded by script and not redistributed in this repo.
 
 ## Limitations
 - The model doesn't see rebalancing trucks that move bikes between stations.
