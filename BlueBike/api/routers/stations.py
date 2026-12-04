@@ -35,5 +35,7 @@ def get_station(station_id: str, conn: sqlite3.Connection = Depends(get_db)):
 #   Live bikes/docks from bluebike.gbfs, cached ~60 seconds per station.
 #
 # TODO (Part 1): GET /stations/{station_id}/empty-rates
-#   From status_snapshots: share of snapshots with bikes == 0 and docks == 0,
-#   grouped by hour of day (optionally weekday vs weekend).
+#   From status_snapshots (open stations only): share of snapshots with
+#   bikes == 0 and docks == 0, grouped by day of week x hour in Boston time,
+#   holidays excluded, with a weekday/weekend fallback under 4 days of data.
+#   Response shape: CONTRACTS.md. Method: README.

@@ -1,15 +1,14 @@
-"""Part 0 tests: GBFS parsing, collector storage, and the stations API."""
+"""Part 0 tests: GBFS parsing, the station loader, and the stations API."""
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from bluebike.db import get_connection, table_counts
+from bluebike.db import get_connection
 from bluebike.gbfs import parse_station_info, parse_station_status
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from collect_gbfs import gbfs_map, save_snapshot  # noqa: E402
 from load_stations import save_stations  # noqa: E402
 
 INFO = {"data": {"stations": [
@@ -33,17 +32,25 @@ def test_parse_station_info_uses_trip_codes():
     assert rows[0]["gbfs_id"] == "uuid-1"
 
 
-def test_collector_saves_snapshot(tmp_path):
+def test_parse_station_status_maps_codes_and_skips_unknown():
+    """Live lookups (Parts 1 and 3) get counts keyed by our station codes."""
+    gbfs_to_code = {"uuid-1": "A32010", "uuid-2": "B32006"}
+    when = datetime(2025, 12, 1, 23, 0, tzinfo=timezone.utc)
+    rows = parse_station_status(STATUS, gbfs_to_code, fetched_at=when)
+    assert len(rows) == 2  # "uuid-new" isn't in our stations table: skipped
+    first = rows[0]
+    assert (first["station_id"], first["bikes"], first["docks"]) == ("A32010", 3, 12)
+    assert first["ts"] == "2025-12-01T23:00:00Z"
+
+
+def test_load_stations_updates_in_place(tmp_path):
     conn = get_connection(tmp_path / "test.db")
     save_stations(conn, parse_station_info(INFO))
-    when = datetime(2025, 12, 1, 23, 0, tzinfo=timezone.utc)
-    rows = parse_station_status(STATUS, gbfs_map(conn), fetched_at=when)
-    assert len(rows) == 2  # unknown station skipped
-    save_snapshot(conn, rows)
-    save_snapshot(conn, rows)  # same timestamp again: ignored, not duplicated
-    assert table_counts(conn)["status_snapshots"] == 2
-    row = conn.execute("SELECT * FROM status_snapshots WHERE station_id='A32010'").fetchone()
-    assert (row["bikes"], row["docks"], row["ts"]) == (3, 12, "2025-12-01T23:00:00Z")
+    changed = parse_station_info(INFO)
+    changed[0]["capacity"] = 20
+    save_stations(conn, changed)  # rerun: updates, doesn't duplicate
+    rows = conn.execute("SELECT station_id, capacity FROM stations ORDER BY station_id").fetchall()
+    assert [tuple(r) for r in rows] == [("A32010", 20), ("B32006", 19)]
 
 
 def test_stations_api(tmp_path, monkeypatch):

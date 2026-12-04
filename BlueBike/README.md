@@ -13,8 +13,8 @@ Streamlit → HTTP → FastAPI → SQLite + trained model.
 ## Team and features
 | Part | Feature | Owner | Branch | Test |
 |---|---|---|---|---|
-| 0 | Data foundation: station loader, live GBFS collector, trip-history pipeline | Kai | `main` | `tests/test_trips.py`, `tests/test_gbfs_and_db.py` |
-| 1 | Station Explorer: live status + how often a station runs empty/full | Kai | `feature/station-explorer` | `tests/test_explorer.py` |
+| 0 | Data foundation: station loader, station-count history (BU log import), trip-history pipeline | Kai | `main` | `tests/test_trips.py`, `tests/test_gbfs_and_db.py` |
+| 1 | Station Explorer: live status + how often a station runs empty/full, by day of week and hour | Kai | `feature/station-explorer` | `tests/test_explorer.py` |
 | 2 | Demand model: hourly departures/arrivals forecast | _TBD_ | `feature/forecast` | `tests/test_forecast.py` |
 | 3 | Availability: % chance of a bike / a dock | _TBD_ | `feature/availability` | `tests/test_availability.py` |
 | 4 | Prediction history + accuracy check | _TBD_ | `feature/history` | `tests/test_history.py` |
@@ -39,23 +39,54 @@ export BLUEBIKE_DB=data/sample.db
 ```bash
 python scripts/load_stations.py          # station list from the live feed
 python scripts/build_flows.py            # downloads ~14 months of trips -> hourly_flows
-caffeinate -i python scripts/collect_gbfs.py   # live snapshots every 5 min; leave running
 ```
 - Trip files come from https://s3.amazonaws.com/hubway-data/ (`YYYYMM-bluebikes-tripdata.zip`)
   and are cached in `data/raw/`. Pick months: `python scripts/build_flows.py 202510 202511`.
-- The collector only records while it runs; snapshots start from when we launched it.
 
-**Earlier snapshot history (another team's log):**
+**Station-count history (snapshots):**
 ```bash
-python scripts/import_bu_logs.py                                   # 2026-10-07 to yesterday
-python scripts/import_bu_logs.py --start 2026-10-07 --end 2026-11-22   # densest stretch only
+python scripts/import_bu_logs.py --start 2026-10-07 --end 2026-12-03
 ```
-Imports ~10-minute snapshots logged since Sept 2026 by a BU BA780 team
+Imports ~10-minute snapshots of every station logged by a BU BA780 team
 ([AdhamKhouly/bluebikes-logger](https://github.com/AdhamKhouly/bluebikes-logger),
 from the [Running on Empty](https://github.com/qigrace-ui/bluebikes-running-on-empty) project).
-Coverage is near-complete from Oct 7 to about Nov 22 and thin in December,
-so our own collector covers December. Adds roughly 10 MB to the database per day imported.
+**Oct 7 – Dec 3 is our fixed snapshot dataset; we are not collecting more.**
+Coverage is near-complete from Oct 7 to about Nov 22 and thinner after that.
+About 10 MB of database per day imported.
+
 - `python scripts/make_sample_db.py` rebuilds `data/sample.db` from the full database.
+
+## How we measure "how often a station runs empty or full"
+We don't have a year of station counts. Bluebikes only publishes the *current*
+count, so our history is the snapshots in `status_snapshots`: about **8 weeks**
+(Oct 7 – Dec 3, from the BU team's log; fixed, not updated).
+That's enough to see each day of the week 6–9 times.
+
+**Method: same day of week, same hour, averaged over past weeks.**
+"Wednesday at 7am" = every snapshot taken on a past Wednesday between 7:00 and 7:59.
+
+1. **Empty** = `bikes == 0`. **Full** = `docks == 0`.
+2. **Only count snapshots when the station is open** (`is_renting = 1` and
+   `is_returning = 1`); a station closed for repairs isn't "empty."
+3. **Convert UTC to Boston time before taking the day and hour.** Snapshots are
+   stored in UTC, and daylight saving ended Nov 1 mid-dataset.
+4. **Empty rate** = empty snapshots ÷ all snapshots for that day of week and hour.
+   Same for full rate.
+5. **Leave out holidays** (Oct 12, Nov 26, Nov 27); they behave like weekends.
+6. **Count days, not snapshots.** Report "based on 7 Wednesdays." Snapshots 10 minutes
+   apart on the same day aren't independent, so days are the real sample size.
+7. **Fall back when data is thin.** If a day-and-hour has fewer than **4 days** of data
+   (the BU log has some gaps), use all weekdays (or all weekends) at that hour
+   instead, and say so in the result.
+
+Example (Center Plaza, Government Center): empty 84% of Sundays at 7am but 0% of
+Tuesdays; empty 66% of Thursdays at 6pm vs. 9% of Mondays. Day of week matters.
+
+**Where it's used**
+- **Part 1** returns all 7 days × 24 hours for a station from
+  `GET /stations/{id}/empty-rates` and shows them as heatmaps (day × hour).
+- **Part 3** uses the same rate for that day and hour as its fallback when the
+  target time is more than ~3 hours away and the live count no longer helps.
 
 ## Run the app
 Two terminals, both from the repo root:
@@ -81,4 +112,7 @@ pytest
 ## Limitations
 - The model doesn't see rebalancing trucks that move bikes between stations.
 - Predictions are most reliable within ~2–3 hours; further out we fall back to historical patterns.
-- Live-snapshot history only goes back to when our collector started.
+- Station-count history covers only ~8 weeks (mostly October–November), so each
+  day-of-week-and-hour rate rests on 6–9 days, and one unusual day (a warm evening,
+  a game, a holiday week) can move it noticeably. Fall and early-winter patterns
+  may also differ from mid-winter.

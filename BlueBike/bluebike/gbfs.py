@@ -1,8 +1,8 @@
 """Fetch and parse Bluebikes' live GBFS feeds.
 
-Uses only the standard library so the collector runs on any Python 3.9+.
-Part 1 (Station Explorer) and Part 3 (Availability) can reuse
-fetch_station_status() for live counts.
+Uses only the standard library. Used by scripts/load_stations.py, and by
+Part 1 (Station Explorer) and Part 3 (Availability), which call
+fetch_station_status() once per request for a station's current counts.
 """
 from __future__ import annotations
 

@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS hourly_flows (
 CREATE INDEX IF NOT EXISTS idx_flows_station_dow_hour
     ON hourly_flows (station_id, day_of_week, hour);
 
--- Live station counts, saved every few minutes by scripts/collect_gbfs.py.
+-- Past station counts (~every 10 min, Oct 7 - Dec 3 2026), imported from the
+-- BU team's log by scripts/import_bu_logs.py. Fixed dataset; not updated live.
 CREATE TABLE IF NOT EXISTS status_snapshots (
     station_id     TEXT NOT NULL,
     ts             TEXT NOT NULL,    -- when we fetched it, UTC ISO 'YYYY-MM-DDTHH:MM:SSZ'

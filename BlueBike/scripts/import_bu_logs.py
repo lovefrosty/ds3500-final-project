@@ -11,7 +11,7 @@ Usage:
 
 Coverage (checked 2026-12-04): sparse before 2026-10-07; about every 10 min,
 24/7, from 10-07 to ~11-22; growing gaps after that; only a few dozen
-snapshots a day in December. Use our own collector for December.
+snapshots a day in December. We use Oct 7 - Dec 3 as our fixed snapshot dataset.
 
 Downloads are cached in data/raw/bu-logs/, which is committed to the repo, so
 days already there are not downloaded again. Rerunning is safe; duplicate rows
