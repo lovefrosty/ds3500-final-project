@@ -23,7 +23,7 @@ if health:
 st.markdown(
     """
 **Pages**
-1. **Station Explorer**: live bikes and docks, and how often a station runs empty
+1. **Station Explorer**: live bikes and docks at any station, right now
 2. **Forecast**: expected rides in and out by hour
 3. **Availability**: your chance of finding a bike or a dock
 4. **History**: past predictions and how accurate they were
