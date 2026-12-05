@@ -21,5 +21,12 @@ TIMEZONE = "America/New_York"
 GBFS_STATION_INFO_URL = "https://gbfs.lyft.com/gbfs/1.1/bos/en/station_information.json"
 GBFS_STATION_STATUS_URL = "https://gbfs.lyft.com/gbfs/1.1/bos/en/station_status.json"
 
-# Monthly trip history, e.g. .../202510-bluebikes-tripdata.zip
-TRIP_URL_TEMPLATE = "https://s3.amazonaws.com/hubway-data/{ym}-bluebikes-tripdata.zip"
+# Monthly trip history. Bluebikes isn't consistent about file names: most months
+# are {ym}-bluebikes-tripdata.zip, but some are .csv.zip (202511) or a plain,
+# unzipped .csv (202609). build_flows.py tries each name in this order.
+TRIP_BASE_URL = "https://s3.amazonaws.com/hubway-data/"
+TRIP_FILE_NAMES = [
+    "{ym}-bluebikes-tripdata.zip",
+    "{ym}-bluebikes-tripdata.csv.zip",
+    "{ym}-bluebikes-tripdata.csv",
+]

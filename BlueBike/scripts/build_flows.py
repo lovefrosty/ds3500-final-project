@@ -4,7 +4,7 @@ Usage:
     python scripts/build_flows.py                        # default: the past ~14 months
     python scripts/build_flows.py 202510 202511 202512   # specific months
 
-Zips are cached in data/raw/, so reruns skip the download. Months that aren't
+Trip files are cached in data/raw/, so reruns skip the download. Months that aren't
 published yet are skipped with a message. Each month replaces its own rows,
 so it's safe to rerun.
 """
@@ -18,7 +18,7 @@ from datetime import date
 
 import pandas as pd
 
-from bluebike.config import RAW_DIR, TRIP_URL_TEMPLATE
+from bluebike.config import RAW_DIR, TRIP_BASE_URL, TRIP_FILE_NAMES
 from bluebike.db import get_connection
 from bluebike.gbfs import _ssl_context
 from bluebike.trips import clean_trips, hourly_flows
@@ -38,28 +38,46 @@ def default_months(n: int = 14) -> list[str]:
 
 
 def download(ym: str) -> "Path | None":
+    """Fetch one month's trip file into data/raw/ (or reuse the cached copy).
+
+    Tries each name in TRIP_FILE_NAMES, since Bluebikes names some months
+    differently. Returns None if no name exists (month not published yet).
+    """
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    dest = RAW_DIR / f"{ym}-bluebikes-tripdata.zip"
-    if dest.exists() and dest.stat().st_size > 0:
+    names = [n.format(ym=ym) for n in TRIP_FILE_NAMES]
+    for name in names:
+        cached = RAW_DIR / name
+        if cached.exists() and cached.stat().st_size > 0:
+            return cached
+
+    for name in names:
+        dest = RAW_DIR / name
+        try:
+            req = urllib.request.Request(TRIP_BASE_URL + name,
+                                         headers={"User-Agent": "bluebike-class-project"})
+            with urllib.request.urlopen(req, timeout=120, context=_ssl_context()) as resp:
+                dest.write_bytes(resp.read())
+        except urllib.error.HTTPError as exc:
+            if exc.code in (403, 404):  # S3 answers 403 for a missing key: try the next name
+                continue
+            print(f"  {ym}: download failed ({exc.code}), skipping")
+            return None
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            hint = " (try: pip install certifi)" if "CERTIFICATE" in str(exc) else ""
+            print(f"  {ym}: download failed{hint}, skipping: {exc}")
+            dest.unlink(missing_ok=True)
+            return None
+        print(f"  {ym}: downloaded {name} ({dest.stat().st_size / 1e6:.0f} MB)")
         return dest
-    url = TRIP_URL_TEMPLATE.format(ym=ym)
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "bluebike-class-project"})
-        with urllib.request.urlopen(req, timeout=120, context=_ssl_context()) as resp:
-            dest.write_bytes(resp.read())
-    except urllib.error.HTTPError as exc:
-        print(f"  {ym}: not available ({exc.code}), skipping")
-        return None
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        hint = " (try: pip install certifi)" if "CERTIFICATE" in str(exc) else ""
-        print(f"  {ym}: download failed{hint}, skipping: {exc}")
-        dest.unlink(missing_ok=True)
-        return None
-    print(f"  {ym}: downloaded {dest.stat().st_size / 1e6:.0f} MB")
-    return dest
+
+    print(f"  {ym}: not published yet, skipping")
+    return None
 
 
-def read_trip_zip(path) -> pd.DataFrame:
+def read_trip_file(path) -> pd.DataFrame:
+    """Read a month of trips from a .zip / .csv.zip, or from a plain .csv."""
+    if path.suffix.lower() == ".csv":
+        return pd.read_csv(path, dtype=str, low_memory=False)
     with zipfile.ZipFile(path) as zf:
         csvs = [n for n in zf.namelist()
                 if n.lower().endswith(".csv") and not n.startswith("__MACOSX")]
@@ -89,7 +107,7 @@ def main() -> None:
         path = download(ym)
         if path is None:
             continue
-        raw = read_trip_zip(path)
+        raw = read_trip_file(path)
         trips = clean_trips(raw)
         flows = hourly_flows(trips, month=ym)
         save_month(conn, ym, flows)
