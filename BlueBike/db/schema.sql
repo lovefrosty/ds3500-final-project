@@ -57,3 +57,24 @@ CREATE TABLE IF NOT EXISTS predictions (
     method       TEXT                -- 'live+model' or 'historical'
 );
 CREATE INDEX IF NOT EXISTS idx_predictions_station ON predictions (station_id, target_time);
+
+-- Part 4: one row per backtest test (a pretend "now" -> a time later that same
+-- Boston day), filled by scripts/run_backtest.py. Unlike `predictions`, it also
+-- stores what really happened and the baseline guess, so accuracy is one query.
+CREATE TABLE IF NOT EXISTS backtest_results (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    station_id   TEXT NOT NULL,
+    start_time   TEXT NOT NULL,      -- UTC ISO, the pretend "now"
+    target_time  TEXT NOT NULL,      -- UTC ISO, later the same Boston day
+    horizon_min  INTEGER NOT NULL,   -- 30, 60, 180, 360 or 720
+    bikes_now    INTEGER NOT NULL,   -- snapshot count at start_time
+    docks_now    INTEGER NOT NULL,
+    p_bike       REAL NOT NULL,      -- our model's chance of >= 1 bike
+    p_dock       REAL NOT NULL,      -- our model's chance of >= 1 empty dock
+    base_p_bike  REAL NOT NULL,      -- baseline guess ("what you see now")
+    base_p_dock  REAL NOT NULL,
+    had_bike     INTEGER NOT NULL,   -- what really happened: 1 = yes, 0 = no
+    had_dock     INTEGER NOT NULL,
+    method       TEXT NOT NULL       -- which simulation: 'simulate' or 'stand-in'
+);
+CREATE INDEX IF NOT EXISTS idx_backtest_horizon ON backtest_results (horizon_min, station_id);
