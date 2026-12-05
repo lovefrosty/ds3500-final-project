@@ -25,7 +25,18 @@ def api_get(path: str, **params):
 
 
 @st.cache_data(ttl=3600)
-def station_options() -> dict[str, str]:
-    """{'Station name (ID)': station_id} for dropdowns."""
-    stations = api_get("/stations") or []
+def _station_options_cached() -> dict[str, str]:
+    stations = api_get("/stations")
+    if not stations:
+        # Raise instead of returning {}: Streamlit never caches exceptions, so a page
+        # opened before the API was running recovers as soon as the API starts.
+        raise RuntimeError("no stations")
     return {f"{s['name']} ({s['station_id']})": s["station_id"] for s in stations}
+
+
+def station_options() -> dict[str, str]:
+    """{'Station name (ID)': station_id} for dropdowns; {} if the API is down."""
+    try:
+        return _station_options_cached()
+    except RuntimeError:
+        return {}
