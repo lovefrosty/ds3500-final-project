@@ -20,7 +20,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
-from bluebike.availability import (
+from bluebike.availability_calculation import (
     BadTargetTime,
     StationOffline,
     UnknownStation,

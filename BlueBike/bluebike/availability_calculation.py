@@ -11,12 +11,15 @@ The simulation itself lives in bluebike/simulate.py so Part 4 can reuse it.
 """
 from __future__ import annotations
 
+import logging
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from bluebike.live import get_live_status
 from bluebike.simulate import rate_segments, simulate_availability
+
+log = logging.getLogger(__name__)
 
 BOSTON = ZoneInfo("America/New_York")
 
@@ -103,12 +106,17 @@ def predict_availability(
         raise BadTargetTime("target_time must be in the future")
     closes = midnight_after(now_local.date()).astimezone(timezone.utc)
     if target_utc >= closes:
+        log.info("%s: %s is past midnight tonight (%s); refusing", station_id,
+                 target_local.strftime("%H:%M"), closes.astimezone(BOSTON).isoformat())
         raise TargetNotToday("We can only predict up to midnight tonight (Boston time).")
 
     if live is None:
         live = get_live_status(conn, station_id)
         if live is None:
+            log.warning("%s: not in the live GBFS feed; cannot predict right now", station_id)
             raise StationOffline(station_id)
+        log.debug("%s: live %d bikes / %d docks (fetched %s)", station_id,
+                  live["bikes"], live["docks"], live.get("fetched_at"))
 
     from bluebike.model import predict_rates  # Part 2's contract
 
@@ -129,6 +137,9 @@ def predict_availability(
         p_dock = 0.0
 
     dep, arr = rates_at(now_local)
+    log.info("%s: %d bikes / %d docks now, %.0f min ahead -> p_bike=%.3f p_dock=%.3f",
+             station_id, live["bikes"], live["docks"],
+             (target_utc - now_utc).total_seconds() / 60.0, p_bike, p_dock)
     return {
         "station_id": station_id,
         "name": station["name"],

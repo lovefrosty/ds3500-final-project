@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi.testclient import TestClient
 
-from bluebike.availability import (
+from bluebike.availability_calculation import (
     BadTargetTime,
     StationOffline,
     TargetNotToday,
@@ -165,7 +165,7 @@ def test_unknown_station_raises(tmp_path):
 
 def test_station_missing_from_feed_raises(tmp_path, monkeypatch):
     conn = make_db(tmp_path)
-    monkeypatch.setattr("bluebike.availability.get_live_status", lambda c, s: None)
+    monkeypatch.setattr("bluebike.availability_calculation.get_live_status", lambda c, s: None)
     with pytest.raises(StationOffline):
         predict_availability(conn, "A32010", "2026-10-28T09:30", now=at(28, 9))
 
@@ -241,14 +241,14 @@ def api_client(tmp_path, monkeypatch, live=LIVE):
 
     import api.deps
     monkeypatch.setattr(api.deps, "get_connection", lambda: get_connection(db))
-    monkeypatch.setattr("bluebike.availability._now", lambda: at(28, 9).astimezone(timezone.utc))
+    monkeypatch.setattr("bluebike.availability_calculation._now", lambda: at(28, 9).astimezone(timezone.utc))
     monkeypatch.setattr("bluebike.model.predict_rates", lambda station_id, dt: (6.0, 6.0))
     if isinstance(live, Exception):
         def boom(conn, station_id):
             raise live
-        monkeypatch.setattr("bluebike.availability.get_live_status", boom)
+        monkeypatch.setattr("bluebike.availability_calculation.get_live_status", boom)
     else:
-        monkeypatch.setattr("bluebike.availability.get_live_status", lambda c, s: live)
+        monkeypatch.setattr("bluebike.availability_calculation.get_live_status", lambda c, s: live)
 
     from api.main import app
     return TestClient(app)
