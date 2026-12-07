@@ -5,9 +5,13 @@ import pytest
 
 from datetime import date
 
+import pandas as pd
+from fastapi.testclient import TestClient
+
 from bluebike.accuracy import (
-    baseline_guess, choose_start_times, parse_utc, run_backtest, same_boston_day,
-    save_results, snapshot_near, stand_in_simulate, to_utc_text,
+    accuracy_report, accuracy_summary, baseline_guess, calibration, choose_start_times,
+    parse_utc, run_backtest, same_boston_day, save_results, score, snapshot_near,
+    stand_in_simulate, to_utc_text,
 )
 from bluebike.db import get_connection
 
@@ -126,3 +130,111 @@ def test_stand_in_fades_toward_50_50():
     p_3h, _ = stand_in_simulate("A32010", 5, 10, start, utc("2026-11-04T22:00:00Z"))
     assert p_now == pytest.approx(1.0)
     assert p_3h == pytest.approx(0.75)  # halfway from 100% to 50% after 3 hours
+
+
+# --- Summary math ---
+
+def test_score_examples():
+    # Said 80% and it happened: (0.8 - 1)^2 = 0.04. Didn't happen: (0.8 - 0)^2 = 0.64
+    assert score(pd.Series([0.8]), pd.Series([1])) == pytest.approx(0.04)
+    assert score(pd.Series([0.8]), pd.Series([0])) == pytest.approx(0.64)
+    # Baseline (0% or 100%) wrong 1 time out of 4 -> score 0.25
+    assert score(pd.Series([1.0, 1.0, 1.0, 0.0]), pd.Series([1, 1, 0, 0])) == pytest.approx(0.25)
+
+
+def test_calibration_buckets():
+    # Two predictions in 70-80% (one happened), one at exactly 100% (happened)
+    rows = calibration(pd.Series([0.72, 0.78, 1.0]), pd.Series([1, 0, 1]))
+    assert rows == [
+        {"bucket": "70-80%", "predicted": 0.75, "actual": 0.5, "tests": 2},
+        {"bucket": "90-100%", "predicted": 1.0, "actual": 1.0, "tests": 1},
+    ]
+
+
+def test_accuracy_report_and_summary(conn):
+    # Using the fake simulation (always 70% bike) on the 2 tests from earlier:
+    #   1 h: no bike  -> model (0.7-0)^2 = 0.49, baseline said 100% -> wrong (1.0)
+    #   3 h: bike     -> model (0.7-1)^2 = 0.09, baseline right (0.0)
+    results = run_backtest(conn, fake_simulate, [utc("2026-11-04T19:00:00Z")], ["A32010"])
+    save_results(conn, results, "test")
+
+    report = accuracy_report(conn, kind="bike")
+    assert report["tests"] == 2
+    assert report["actual_rate"] == 0.5
+    assert report["model_score"] == pytest.approx(0.29)     # (0.49 + 0.09) / 2
+    assert report["baseline_score"] == pytest.approx(0.5)   # wrong 1 of 2
+    assert report["model_beats_baseline"] is True
+
+    only_1h = accuracy_report(conn, kind="bike", horizon_min=60)
+    assert only_1h["tests"] == 1
+
+    summary = accuracy_summary(conn, kind="bike")
+    assert [row["horizon_min"] for row in summary["by_horizon"]] == [60, 180]
+    # The test database has no trip counts, so no station counts as busy
+    assert [row["group"] for row in summary["busy_vs_quiet"]] == ["quiet"]
+
+
+def test_no_results_returns_none(conn):
+    assert accuracy_report(conn) is None
+    assert accuracy_summary(conn) is None
+
+
+# --- The endpoints: GET /accuracy and GET /accuracy/summary ---
+
+@pytest.fixture
+def client(conn, tmp_path, monkeypatch):
+    """API client using the same temporary database, with one station and the 2 backtest results above."""
+    conn.execute(
+        "INSERT INTO stations (station_id, gbfs_id, name, lat, lon, capacity) "
+        "VALUES ('A32010', 'uuid-1', 'Mass Ave', 42.35, -71.09, 15)"
+    )
+    conn.commit()
+    results = run_backtest(conn, fake_simulate, [utc("2026-11-04T19:00:00Z")], ["A32010"])
+    save_results(conn, results, "test")
+
+    import api.deps
+    monkeypatch.setattr(api.deps, "get_connection", lambda: get_connection(tmp_path / "test.db"))
+    from api.main import app
+    return TestClient(app)
+
+
+def test_accuracy_endpoint_all_stations(client):
+    resp = client.get("/accuracy")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["tests"] == 2
+    assert body["model_score"] == pytest.approx(0.29)
+    assert body["baseline_score"] == pytest.approx(0.5)
+    assert body["model_beats_baseline"] is True
+    assert len(body["calibration"]) == 1  # both predictions were 70%
+
+
+def test_accuracy_endpoint_filters(client):
+    one_hour = client.get("/accuracy", params={"station_id": "A32010", "horizon_min": 60})
+    assert one_hour.status_code == 200
+    assert one_hour.json()["tests"] == 1
+
+    # Docks: both times there really was an empty dock; we said 90%
+    docks = client.get("/accuracy", params={"kind": "dock"})
+    assert docks.json()["actual_rate"] == 1.0
+    assert docks.json()["model_score"] == pytest.approx(0.01)  # (0.9 - 1)^2
+
+
+def test_accuracy_summary_endpoint(client):
+    resp = client.get("/accuracy/summary")
+    assert resp.status_code == 200
+    assert [row["horizon_min"] for row in resp.json()["by_horizon"]] == [60, 180]
+
+
+def test_accuracy_endpoint_errors(client):
+    assert client.get("/accuracy", params={"station_id": "NOPE"}).status_code == 404
+    assert client.get("/accuracy", params={"kind": "scooter"}).status_code == 422
+    assert client.get("/accuracy", params={"horizon_min": 45}).status_code == 422
+
+
+def test_accuracy_endpoints_before_backtest_is_run(client, conn):
+    conn.execute("DELETE FROM backtest_results")
+    conn.commit()
+    resp = client.get("/accuracy/summary")
+    assert resp.status_code == 404
+    assert "run_backtest.py" in resp.json()["detail"]
