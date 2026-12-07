@@ -20,7 +20,7 @@ Streamlit → HTTP → FastAPI → SQLite + trained model.
 | 1 | Station Explorer: live bikes/docks for any station (the live count Part 3 starts from) | Kai | `feature/station-explorer` | `tests/test_explorer.py` |
 | 2 | Demand model: how many bikes leave and arrive, by station and hour | Arnav | `feature/forecast` | `tests/test_forecast.py` |
 | 3 | Availability: % chance of finding a bike / a dock, later today | Patty | `feature/availability` | `tests/test_availability.py` |
-| 4 | Accuracy check: are our % chances right? | _TBD_ | `feature/accuracy` | `tests/test_accuracy.py` |
+| 4 | Accuracy check: are our % chances right? | Khanh | `feature/accuracy` | `tests/test_accuracy.py` |
 | All | Final polish: consistent look, home page, demo prep | Everyone | short branches off `main` | n/a |
 
 ## What each feature does
@@ -54,7 +54,7 @@ Each feature has its own API endpoint, Streamlit page, test, branch and PR.
 - Puts the simulation in `bluebike/simulate.py` as a plain function so Part 4 can reuse it.
 - Endpoint: `GET /availability`
 
-### Part 4: Accuracy check
+### Part 4: Accuracy check (Khanh)
 **User:** picks a station (or all) and a time horizon (30 min, 1, 3, 6 or 12 hours) →
 sees how accurate our % chances have been.
 - **Backtest on our 8 weeks of snapshots:** pick past moments, use the snapshot at
@@ -67,7 +67,7 @@ sees how accurate our % chances have been.
 - Shows a calibration table/chart: "When we said 70–80%, there was a bike 74% of the time."
 - Compares against a simple baseline ("there's a bike now, so there'll be one later")
   to show whether the model adds anything.
-- Saves backtest results to `predictions` with `method = 'backtest'`.
+- Saves backtest results to its own `backtest_results` table, with what really happened and the baseline guess.
 - Endpoints: `GET /accuracy`, `GET /accuracy/summary`
 
 ### Why we only predict the same day

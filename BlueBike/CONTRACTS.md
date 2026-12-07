@@ -48,7 +48,7 @@ get_live_status(conn, station_id) -> dict | None
 | `GET /stations/{id}/status` | Part 1 | `api/routers/stations.py` |
 | `GET /forecast` | Part 2 | `api/routers/forecast.py` |
 | `GET /availability` | Part 3 | `api/routers/availability.py` |
-| `GET /history`, `GET /history/accuracy` | Part 4 | `api/routers/history.py` |
+| `GET /accuracy`, `GET /accuracy/summary` | Part 4 | `api/routers/history.py` |
 
 Expected response shapes are in the docstring at the top of each router file.
 
