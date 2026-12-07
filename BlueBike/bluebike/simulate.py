@@ -30,6 +30,7 @@ def simulate_availability(
     segments: Iterable[Segment],
     n_sims: int = 2000,
     seed: int | None = None,
+    step_minutes: int = 1,
 ) -> tuple[float, float]:
     """Run the process forward and return (p_bike, p_dock).
 
@@ -38,6 +39,12 @@ def simulate_availability(
     the user arrives; passing one segment per hour lets the rates change as the
     day goes on. `n_sims` runs give a standard error of at most ~1.1 percentage
     points at p=0.5 (0.5/sqrt(n_sims)).
+
+    `step_minutes` > 1 draws one Poisson batch per step instead of per minute.
+    The total demand over the window is the same (Poisson counts add), but the
+    0..slots cap is applied once per step, so a station can be slightly less
+    likely to bounce off empty/full between checks. Keep it at 1 for the numbers
+    the app shows; Part 4 may use 5 to run a large backtest in reasonable time.
     """
     bikes = max(int(bikes), 0)
     docks = max(int(docks), 0)
@@ -52,14 +59,41 @@ def simulate_availability(
     dep_pm = np.repeat([d / 60.0 for _, d, _ in padded], [m for m, _, _ in padded])
     arr_pm = np.repeat([a / 60.0 for _, _, a in padded], [m for m, _, _ in padded])
 
+    step = max(int(step_minutes), 1)
     rng = np.random.default_rng(seed)
     b = np.full(n_sims, bikes, dtype=np.int64)
-    for minute in range(len(dep_pm)):
-        departures = rng.poisson(dep_pm[minute], n_sims)
-        arrivals = rng.poisson(arr_pm[minute], n_sims)
+    for start in range(0, len(dep_pm), step):
+        departures = rng.poisson(dep_pm[start:start + step].sum(), n_sims)
+        arrivals = rng.poisson(arr_pm[start:start + step].sum(), n_sims)
         b = np.clip(b + arrivals - departures, 0, slots)
 
     return float((b >= 1).mean()), float((b <= slots - 1).mean())
+
+
+def simulate(
+    station_id: str,
+    bikes_now: int,
+    docks_now: int,
+    start: datetime,
+    target: datetime,
+    n_sims: int = 500,
+    step_minutes: int = 1,
+    seed: int | None = None,
+) -> tuple[float, float]:
+    """Part 4's entry point: (p_bike, p_dock) for a station between two times.
+
+    Same signature the Part 4 backtest calls: station_id, the counts at `start`,
+    then `start` and `target` as Boston-local datetimes. Rates come from Part 2's
+    predict_rates(), so the backtest scores exactly the model the app serves.
+
+    500 runs is the default here because a full backtest is hundreds of thousands
+    of calls (standard error ~2.2 points); the app uses 2000 for its one number.
+    """
+    from bluebike.model import predict_rates
+
+    segments = rate_segments(start, target, lambda dt: predict_rates(station_id, dt))
+    return simulate_availability(bikes_now, docks_now, segments, n_sims=n_sims,
+                                 seed=seed, step_minutes=step_minutes)
 
 
 def rate_segments(

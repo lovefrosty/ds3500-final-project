@@ -16,7 +16,7 @@ from bluebike.availability import (
 )
 from bluebike.db import get_connection
 from bluebike.live import LiveFeedError
-from bluebike.simulate import rate_segments, simulate_availability
+from bluebike.simulate import rate_segments, simulate, simulate_availability
 
 BOSTON = ZoneInfo("America/New_York")
 
@@ -68,6 +68,17 @@ def test_rate_segments_split_on_the_hour():
     segs = rate_segments(start, target, lambda dt: (dt.hour, 2.0))
     assert [round(m) for m, _, _ in segs] == [40, 60, 5]
     assert segs[0][1] == 10 and segs[2][1] == 12
+
+
+def test_part4_adapter_matches_the_simulation(monkeypatch):
+    """Part 4 calls simulate(station, bikes, docks, start, target); it must be
+    the same numbers as the app's path with the same rates."""
+    monkeypatch.setattr("bluebike.model.predict_rates", lambda sid, dt: (6.0, 6.0))
+    start = datetime(2026, 10, 28, 9, 0, tzinfo=BOSTON)
+    target = datetime(2026, 10, 28, 9, 30, tzinfo=BOSTON)
+    via_adapter = simulate("A32010", 8, 7, start, target, n_sims=1000, seed=3)
+    direct = simulate_availability(8, 7, [(30, 6.0, 6.0)], n_sims=1000, seed=3)
+    assert via_adapter == direct
 
 
 def test_rate_segments_empty_when_target_is_not_later():
