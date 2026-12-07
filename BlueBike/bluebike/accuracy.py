@@ -175,9 +175,13 @@ def run_backtest(conn, simulate_fn, start_times, station_ids):
             if now is None:
                 continue  # no data at the start: can't test from here
 
+            # Count from the time of the snapshot we actually used (it can be a
+            # few minutes off the planned time), so "1 hour ahead" really is 1 hour.
+            start_actual = parse_utc(now["ts"])
+
             for horizon in HORIZONS_MINUTES:
-                target_utc = start_utc + timedelta(minutes=horizon)
-                if not same_boston_day(start_utc, target_utc):
+                target_utc = start_actual + timedelta(minutes=horizon)
+                if not same_boston_day(start_actual, target_utc):
                     continue  # crosses midnight: the app wouldn't predict this
 
                 later = snapshot_near(conn, station_id, target_utc)
@@ -186,13 +190,13 @@ def run_backtest(conn, simulate_fn, start_times, station_ids):
 
                 p_bike, p_dock = simulate_fn(
                     station_id, now["bikes"], now["docks"],
-                    start_utc.astimezone(BOSTON), target_utc.astimezone(BOSTON),
+                    start_actual.astimezone(BOSTON), target_utc.astimezone(BOSTON),
                 )
                 base_bike, base_dock = baseline_guess(now["bikes"], now["docks"])
 
                 results.append({
                     "station_id": station_id,
-                    "start_time": to_utc_text(start_utc),
+                    "start_time": now["ts"],
                     "target_time": to_utc_text(target_utc),
                     "horizon_min": horizon,
                     "bikes_now": now["bikes"],
