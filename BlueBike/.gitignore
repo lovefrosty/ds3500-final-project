@@ -3,7 +3,7 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
-
+explore.py
 # Data: the full database and trip-file downloads are too big for GitHub.
 # data/sample.db IS committed so teammates can start right away.
 # data/raw/bu-logs/ (live station-status CSVs, ~10 MB/day) IS committed.
