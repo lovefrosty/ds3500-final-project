@@ -111,6 +111,16 @@ def test_run_backtest_checks_what_really_happened(conn):
     assert (three_hours["had_bike"], three_hours["had_dock"]) == (1, 1)
 
 
+def test_run_backtest_counts_from_the_snapshot_actually_used(conn):
+    # Planned start 2:08pm (19:08Z): the closest snapshot is 2:10pm (19:10Z, 4 bikes).
+    # "1 hour ahead" must mean 1 hour after 2:10pm, not after 2:08pm.
+    results = run_backtest(conn, fake_simulate, [utc("2026-11-04T19:08:00Z")], ["A32010"])
+    one_hour = results[0]
+    assert one_hour["horizon_min"] == 60
+    assert one_hour["start_time"] == "2026-11-04T19:10:00Z"
+    assert one_hour["target_time"] == "2026-11-04T20:10:00Z"
+    assert one_hour["bikes_now"] == 4
+
 def test_run_backtest_skips_start_without_snapshot(conn):
     # 10:00am Boston (15:00Z): no snapshot then, so nothing to test from
     assert run_backtest(conn, fake_simulate, [utc("2026-11-04T15:00:00Z")], ["A32010"]) == []
