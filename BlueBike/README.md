@@ -67,7 +67,7 @@ sees how accurate our % chances have been.
 - Shows a calibration table/chart: "When we said 70–80%, there was a bike 74% of the time."
 - Compares against a simple baseline ("there's a bike now, so there'll be one later")
   to show whether the model adds anything.
-- Saves backtest results to `predictions` with `method = 'backtest'`.
+- Saves backtest results to its own `backtest_results` table, with what really happened and the baseline guess.
 - Endpoints: `GET /accuracy`, `GET /accuracy/summary`
 
 ### Why we only predict the same day
