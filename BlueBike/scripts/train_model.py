@@ -14,7 +14,10 @@ Only trips before 2026-10-07 are ever used, so Part 4 can test on Oct 7 - Dec 3.
 
 What it does:
     1. TEST: hold back the last few weeks, build the averages from the weeks
-       before, predict the held-back weeks, and print how close we got.
+       before, predict the held-back weeks, and print how close we got,
+       next to the BASELINE: each station's overall average, the same number
+       for every hour of every day. The model must beat it; otherwise knowing
+       the day and hour isn't helping.
     2. SAVE: build the averages again from ALL the weeks into rate_model.
 """
 import argparse
@@ -42,15 +45,30 @@ BUILD_SQL = """
     GROUP BY station_id, day_of_week, hour
 """
 
-# For testing: each held-back station-hour, what really happened, and what a model
-# built from the earlier weeks (temp.test_model) predicts. Stations with no history
-# get the all-stations average for that day and hour, same as bluebike/model.py.
+# The baseline: each station's overall average per hour, ignoring day and hour.
+BASELINE_SQL = """
+    SELECT station_id,
+           AVG(departures) AS departures,
+           AVG(arrivals)   AS arrivals
+    FROM hourly_flows
+    WHERE date < ?
+    GROUP BY station_id
+"""
+
+# For testing: each held-back station-hour, what really happened, what the model
+# built from the earlier weeks (temp.test_model) predicts, and what the baseline
+# (temp.test_baseline) predicts. A station with no history gets the all-stations
+# average: for the model, for that day and hour (same as bluebike/model.py);
+# for the baseline, over all hours.
 TEST_SQL = """
     SELECT f.departures, f.arrivals,
-           COALESCE(m.departures, city.departures) AS pred_departures,
-           COALESCE(m.arrivals,   city.arrivals)   AS pred_arrivals
+           COALESCE(m.departures, city.departures) AS model_departures,
+           COALESCE(m.arrivals,   city.arrivals)   AS model_arrivals,
+           COALESCE(b.departures, (SELECT AVG(departures) FROM temp.test_baseline)) AS baseline_departures,
+           COALESCE(b.arrivals,   (SELECT AVG(arrivals)   FROM temp.test_baseline)) AS baseline_arrivals
     FROM hourly_flows f
     LEFT JOIN temp.test_model m USING (station_id, day_of_week, hour)
+    LEFT JOIN temp.test_baseline b USING (station_id)
     JOIN (SELECT day_of_week, hour, AVG(departures) AS departures, AVG(arrivals) AS arrivals
           FROM temp.test_model GROUP BY day_of_week, hour) city USING (day_of_week, hour)
     WHERE f.date >= ? AND f.date < ?
@@ -65,23 +83,33 @@ def save_model(conn, before: str = TRAIN_CUTOFF) -> int:
     return conn.execute("SELECT COUNT(*) FROM rate_model").fetchone()[0]
 
 
+def score(pred: np.ndarray, actual: np.ndarray) -> dict:
+    """How close predictions came to what really happened."""
+    safe = np.clip(pred, 1e-9, None)  # Poisson loss can't take log(0)
+    return {
+        "avg_predicted": float(pred.mean()),
+        "mae": float(np.abs(pred - actual).mean()),
+        "poisson_loss": float(np.mean(safe - actual * np.log(safe))),
+        "said_zero_but_bikes_moved": float(((pred == 0) & (actual > 0)).mean()),
+    }
+
+
 def test_model(conn, test_start: str) -> dict:
-    """Build averages from before `test_start`, predict test_start..cutoff, compare."""
-    conn.execute("DROP TABLE IF EXISTS temp.test_model")
-    conn.execute(f"CREATE TEMP TABLE test_model AS {BUILD_SQL}", (test_start,))
+    """Build the model and baseline from before `test_start`, predict test_start..cutoff, compare."""
+    for name, sql in [("test_model", BUILD_SQL), ("test_baseline", BASELINE_SQL)]:
+        conn.execute(f"DROP TABLE IF EXISTS temp.{name}")
+        conn.execute(f"CREATE TEMP TABLE {name} AS {sql}", (test_start,))
     rows = pd.read_sql_query(TEST_SQL, conn, params=(test_start, TRAIN_CUTOFF))
     conn.execute("DROP TABLE temp.test_model")
+    conn.execute("DROP TABLE temp.test_baseline")
 
     results = {"station_hours": len(rows)}
     for target in ["departures", "arrivals"]:
-        pred, actual = rows[f"pred_{target}"].to_numpy(), rows[target].to_numpy()
-        safe = np.clip(pred, 1e-9, None)  # Poisson loss can't take log(0)
+        actual = rows[target].to_numpy()
         results[target] = {
-            "avg_predicted": float(pred.mean()),
             "avg_actual": float(actual.mean()),
-            "mae": float(np.abs(pred - actual).mean()),
-            "poisson_loss": float(np.mean(safe - actual * np.log(safe))),
-            "said_zero_but_bikes_moved": float(((pred == 0) & (actual > 0)).mean()),
+            "model": score(rows[f"model_{target}"].to_numpy(), actual),
+            "baseline": score(rows[f"baseline_{target}"].to_numpy(), actual),
         }
     return results
 
@@ -89,12 +117,15 @@ def test_model(conn, test_start: str) -> dict:
 def print_results(results: dict) -> None:
     for target in ["departures", "arrivals"]:
         r = results[target]
-        print(f"  {target}:")
-        print(f"    average per station-hour: predicted {r['avg_predicted']:.2f}, "
-              f"actual {r['avg_actual']:.2f}  ({r['avg_predicted'] / r['avg_actual'] - 1:+.0%})")
-        print(f"    average miss (MAE): {r['mae']:.3f} bikes")
-        print(f"    Poisson loss: {r['poisson_loss']:.4f}  (lower is better; compare runs, not alone)")
-        print(f"    hours where we said 0 but bikes moved: {r['said_zero_but_bikes_moved']:.1%}")
+        print(f"\n  {target} (actual average {r['avg_actual']:.2f} per station-hour)")
+        print(f"    {'':38}{'model':>10}{'baseline':>10}")
+        for key, label, fmt in [("avg_predicted", "average predicted", "{:.2f}"),
+                                ("mae", "average miss (MAE), bikes", "{:.3f}"),
+                                ("poisson_loss", "Poisson loss (lower is better)", "{:.4f}"),
+                                ("said_zero_but_bikes_moved", "said 0 but bikes moved", "{:.1%}")]:
+            print(f"    {label:38}{fmt.format(r['model'][key]):>10}{fmt.format(r['baseline'][key]):>10}")
+        beats = r["model"]["poisson_loss"] < r["baseline"]["poisson_loss"]
+        print(f"    -> model {'BEATS' if beats else 'DOES NOT BEAT'} the baseline on Poisson loss")
 
 
 def main() -> None:
@@ -117,6 +148,8 @@ def main() -> None:
     results = test_model(conn, test_start)
     print(f"\nTest: averages from before {test_start}, predicting {test_start} to {last} "
           f"({results['station_hours']:,} station-hours)")
+    print("  model    = that station's average for that day of week and hour")
+    print("  baseline = that station's overall average, the same every hour")
     print_results(results)
 
     # 2. SAVE
