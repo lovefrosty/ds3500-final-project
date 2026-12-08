@@ -1,11 +1,8 @@
 """Part 4 tests: Accuracy check."""
-from datetime import datetime, timezone
-
-import pytest
-
-from datetime import date
+from datetime import date, timezone
 
 import pandas as pd
+import pytest
 from fastapi.testclient import TestClient
 
 from bluebike.accuracy import (
@@ -125,6 +122,15 @@ def test_run_backtest_skips_start_without_snapshot(conn):
     # 10:00am Boston (15:00Z): no snapshot then, so nothing to test from
     assert run_backtest(conn, fake_simulate, [utc("2026-11-04T15:00:00Z")], ["A32010"]) == []
 
+
+def test_run_backtest_skips_out_of_service_station(conn):
+    # 0 bikes and 0 docks means the station is closed: the app says "offline", so no test
+    conn.executemany(
+        "INSERT INTO status_snapshots (station_id, ts, bikes, docks) VALUES (?, ?, ?, ?)",
+        [("B32002", "2026-11-04T19:00:00Z", 0, 0), ("B32002", "2026-11-04T20:00:00Z", 3, 12)],
+    )
+    conn.commit()
+    assert run_backtest(conn, fake_simulate, [utc("2026-11-04T19:00:00Z")], ["B32002"]) == []
 
 def test_save_results_replaces_old_ones(conn):
     results = run_backtest(conn, fake_simulate, [utc("2026-11-04T19:00:00Z")], ["A32010"])
