@@ -47,7 +47,7 @@ def get_availability(
     except StationOffline:
         raise HTTPException(
             status_code=404,
-            detail=f"No live data for station '{station_id}' right now; it may be out of service.",
+            detail=f"Station '{station_id}' has no live bikes or docks right now; it may be out of service.",
         )
     except BadTargetTime as exc:
         raise HTTPException(status_code=422, detail=str(exc))

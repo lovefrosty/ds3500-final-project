@@ -118,6 +118,13 @@ def predict_availability(
         log.debug("%s: live %d bikes / %d docks (fetched %s)", station_id,
                   live["bikes"], live["docks"], live.get("fetched_at"))
 
+    # Zero bikes and zero docks is a station that is closed, not one that is
+    # about to run out: there is nothing to simulate. Answer 404, not "0%".
+    if int(live["bikes"]) + int(live["docks"]) == 0:
+        log.warning("%s: live feed reports 0 bikes and 0 docks; treating as out of service",
+                    station_id)
+        raise StationOffline(station_id)
+
     from bluebike.model import predict_rates  # Part 2's contract
 
     if rates_at is None:

@@ -206,6 +206,17 @@ def test_empty_station_and_full_station(tmp_path):
     assert 0.55 < full["p_dock"] < 0.85
 
 
+def test_station_with_no_slots_is_treated_as_offline(tmp_path):
+    """0 bikes and 0 docks is a closed station, not a 0% forecast."""
+    conn = make_db(tmp_path)
+    with pytest.raises(StationOffline):
+        predict_availability(
+            conn, "A32010", "2026-10-28T09:30", now=at(28, 9),
+            live={**LIVE, "bikes": 0, "docks": 0},
+            rates_at=lambda dt: (4.0, 4.0), n_sims=100,
+        )
+
+
 def test_closed_station_has_zero_chance(tmp_path):
     conn = make_db(tmp_path)
     result = predict_availability(
@@ -283,7 +294,7 @@ def test_endpoint_404_when_station_not_in_feed(tmp_path, monkeypatch):
     r = client.get("/availability", params={"station_id": "A32010",
                                             "target_time": "2026-10-28T09:30"})
     assert r.status_code == 404
-    assert "live data" in r.json()["detail"]
+    assert "out of service" in r.json()["detail"]
 
 
 def test_endpoint_503_when_feed_is_down(tmp_path, monkeypatch):
