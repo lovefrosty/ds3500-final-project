@@ -4,8 +4,8 @@ We test on the past (a "backtest"). We have station counts about every
 10 minutes from Oct 7 to Dec 3. So we can pretend it's a past moment,
 predict like the app would, then look up what really happened.
 
-This file holds the small building blocks. Later steps add the backtest
-itself and the summary math.
+This file has the building blocks, the backtest itself, and the summary
+math (score, calibration, busy vs. quiet stations).
 """
 from __future__ import annotations
 
@@ -162,6 +162,8 @@ def run_backtest(conn, simulate_fn, start_times, station_ids):
 
     For each station and start time:
       1. The snapshot at the start time is our pretend "live count".
+         Skip it if the station was out of service (0 bikes and 0 docks),
+         because the app doesn't make a prediction then either.
       2. For each horizon (30 min ... 12 h), skip it if the target time is
          past midnight in Boston (same rule as the app).
       3. Ask the simulation and the baseline for their % chances.
@@ -174,6 +176,8 @@ def run_backtest(conn, simulate_fn, start_times, station_ids):
             now = snapshot_near(conn, station_id, start_utc)
             if now is None:
                 continue  # no data at the start: can't test from here
+            if now["bikes"] + now["docks"] == 0:
+                continue  # out of service: the app says "station offline", not a %, so nothing to test
 
             # Count from the time of the snapshot we actually used (it can be a
             # few minutes off the planned time), so "1 hour ahead" really is 1 hour.
