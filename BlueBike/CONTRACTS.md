@@ -14,6 +14,7 @@ only live-feed code needs it.
 |---|---|---|---|
 | `stations` | Part 0 (`load_stations.py`) | everyone | station_id, gbfs_id, name, lat, lon, capacity |
 | `hourly_flows` | Part 0 (`build_flows.py`) | Part 2 | station_id, date, hour, day_of_week, month, departures, arrivals |
+| `rate_model` | Part 2 (`train_model.py`) | Part 2's `predict_rates()` | station_id, day_of_week, hour, departures, arrivals |
 | `status_snapshots` | Part 0 (`import_bu_logs.py`, fixed: Oct 7 – Dec 3) | Part 4 | station_id, ts, bikes, ebikes, docks, is_renting, is_returning, last_reported |
 | `predictions` | Part 3 | Part 4 | id, created_at, station_id, target_time, bikes_now, docks_now, p_bike, p_dock, method |
 
@@ -27,8 +28,10 @@ only live-feed code needs it.
 predict_rates(station_id: str, target_dt: datetime) -> tuple[float, float]
 # (departures_per_hour, arrivals_per_hour), target_dt in Boston local time
 ```
-Trained model saved to `models/rate_model.pkl`. Until it exists, `predict_rates`
-returns placeholder `(4.0, 2.0)` so Part 3 isn't blocked.
+The trained model is the `rate_model` table: average departures and arrivals per
+hour for each station, day of week and hour (`python scripts/train_model.py`).
+Until it has rows, `predict_rates` returns placeholder `(4.0, 2.0)`. Read it only
+through `predict_rates()`; restart the API after retraining.
 
 ## 4. Live data: `bluebike/gbfs.py`
 `fetch_station_status(gbfs_to_code)` returns current bikes/docks for every station.

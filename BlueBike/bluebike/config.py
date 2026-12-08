@@ -9,7 +9,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
-MODELS_DIR = ROOT / "models"
 SCHEMA_PATH = ROOT / "db" / "schema.sql"
 
 DB_PATH = Path(os.environ.get("BLUEBIKE_DB", DATA_DIR / "bluebikes.db"))

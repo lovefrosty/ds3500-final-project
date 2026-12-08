@@ -44,10 +44,13 @@ def main() -> None:
                     WHERE station_id IN ({marks}) AND date LIKE ?""", [*top, f"{month}%"])
     dst.execute(f"INSERT INTO status_snapshots SELECT * FROM src.status_snapshots "
                 f"WHERE station_id IN ({marks})", top)
+    # The model trained on the FULL data (run scripts/train_model.py first), for these stations
+    dst.execute(f"INSERT INTO rate_model SELECT * FROM src.rate_model "
+                f"WHERE station_id IN ({marks})", top)
     dst.commit()
     dst.execute("DETACH DATABASE src")
     counts = {t: dst.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-              for t in ("stations", "hourly_flows", "status_snapshots")}
+              for t in ("stations", "hourly_flows", "status_snapshots", "rate_model")}
     dst.execute("PRAGMA journal_mode=DELETE")  # single file, no -wal sidecar to commit
     dst.execute("VACUUM")
     dst.close()
