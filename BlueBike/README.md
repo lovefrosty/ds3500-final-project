@@ -18,7 +18,7 @@ Streamlit → HTTP → FastAPI → SQLite + trained model.
 |---|---|---|---|---|
 | 0 | Data foundation: station list, station-count history (BU log import), trip-history pipeline | Kai | `main` | `tests/test_trips.py`, `tests/test_gbfs_and_db.py` |
 | 1 | Station Explorer: live bikes/docks for any station (the live count Part 3 starts from) | Kai | `feature/station-explorer` | `tests/test_explorer.py` |
-| 2 | Demand model: how many bikes leave and arrive, by station and hour | Arnav | `feature/forecast` | `tests/test_forecast.py` |
+| 2 | Demand model: how many bikes leave and arrive, by station and hour | Arnav | `feature/forecast-model`, `feature/simple-model` | `tests/test_forecast.py` |
 | 3 | Availability: % chance of finding a bike / a dock, later today | Patty | `feature/availability` | `tests/test_availability.py` |
 | 4 | Accuracy check: are our % chances right? | Khanh | `feature/accuracy` | `tests/test_accuracy.py` |
 | All | Final polish: consistent look, home page, demo prep | Everyone | short branches off `main` | n/a |
@@ -35,10 +35,20 @@ Each feature has its own API endpoint, Streamlit page, test, branch and PR.
 
 ### Part 2: Demand model (Arnav)
 **User:** picks a station and a date → sees expected departures and arrivals for each hour.
-- Trained on `hourly_flows` (trip history).
+- **The model:** for each station, day of week and hour, the average number of bikes
+  that left and arrived in that hour (e.g. MIT, Tuesdays, 8am: 10.1 leaving, 15.9
+  arriving). A station with no history gets the average of all stations.
+  Built with one SQL query from `hourly_flows` into the `rate_model` table
+  (`python scripts/train_model.py`, ~10 s).
 - **Train on trips before Oct 7, 2026** so Part 4 can test on Oct 7 – Dec 3
   without the model having seen those weeks.
-- Must beat a simple baseline: the historical average for that station, day of week and hour.
+- **Must beat a simple baseline:** each station's overall average, the same number
+  for every hour of every day. `train_model.py` tests both on Sep 1 – Oct 6, 2026
+  (held back from the averages) and prints them side by side. Current result:
+  departures: average miss 0.87 vs 1.19 bikes per station-hour, Poisson loss 0.056 vs 0.422
+  (arrivals are similar).
+- **Adding features later** (e.g. a month adjustment): each must beat the current
+  model on the same test, the same way.
 - Provides `predict_rates(station_id, target_dt)` for Part 3.
 - Endpoint: `GET /forecast`
 

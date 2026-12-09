@@ -29,6 +29,19 @@ CREATE TABLE IF NOT EXISTS hourly_flows (
 CREATE INDEX IF NOT EXISTS idx_flows_station_dow_hour
     ON hourly_flows (station_id, day_of_week, hour);
 
+-- Part 2: the demand model. For each station, day of week and hour, the average
+-- number of bikes that left and arrived in that hour, from hourly_flows (trips
+-- before 2026-10-07 only). Built by scripts/train_model.py; read by
+-- bluebike/model.py predict_rates().
+CREATE TABLE IF NOT EXISTS rate_model (
+    station_id   TEXT NOT NULL,
+    day_of_week  INTEGER NOT NULL,   -- 0 = Monday ... 6 = Sunday
+    hour         INTEGER NOT NULL,   -- 0-23, Boston local time
+    departures   REAL NOT NULL,      -- average bikes leaving per hour
+    arrivals     REAL NOT NULL,      -- average bikes arriving per hour
+    PRIMARY KEY (station_id, day_of_week, hour)
+);
+
 -- Past station counts (~every 10 min, Oct 7 - Dec 3 2026), imported from the
 -- BU team's log by scripts/import_bu_logs.py. Fixed dataset; not updated live.
 CREATE TABLE IF NOT EXISTS status_snapshots (
