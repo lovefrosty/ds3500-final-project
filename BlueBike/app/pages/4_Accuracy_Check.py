@@ -2,11 +2,12 @@
 
 Pick a station (or all), how far ahead, and bike or dock, and see how our
 predictions did against what really happened in the backtest.
-
 """
 import pandas as pd
+import requests
 import streamlit as st
-from api_client import api_get, station_options
+
+from api_client import API_URL, api_get, station_options
 
 HORIZONS = {"30 minutes": 30, "1 hour": 60, "3 hours": 180, "6 hours": 360, "12 hours": 720}
 HORIZON_NAMES = {minutes: name for name, minutes in HORIZONS.items()}
@@ -19,7 +20,25 @@ st.caption(
 
 options = station_options()
 if not options:
-    st.stop()  
+    st.stop()  # api_get has already shown why
+
+
+def backtest_has_run():
+    """False if nobody has run the backtest on this database yet (the API answers 404)."""
+    try:
+        resp = requests.get(f"{API_URL}/accuracy/summary", timeout=30)
+    except requests.ConnectionError:
+        return True  # let api_get below show the usual "can't reach the API" message
+    return resp.status_code != 404
+
+
+if not backtest_has_run():
+    st.info(
+        "No accuracy results on this database yet. In a terminal in the BlueBike folder, run "
+        "`python scripts/run_backtest.py` (about 1 minute on the sample data), then refresh this "
+        "page. If you started the API with `BLUEBIKE_DB` set, set it the same way first."
+    )
+    st.stop()
 
 # What the users pick
 station_col, horizon_col, kind_col = st.columns([3, 2, 2])
