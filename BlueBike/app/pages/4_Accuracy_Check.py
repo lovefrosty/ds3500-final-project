@@ -23,13 +23,44 @@ if not options:
     st.stop()  # api_get has already shown why
 
 
-def backtest_has_run():
-    """False if nobody has run the backtest on this database yet (the API answers 404)."""
+# The backtest results only change when someone reruns run_backtest.py, but on
+# the full database each call reads ~600,000 rows (1-6 s). So we keep each
+# answer for 10 minutes: changing a dropdown back, or switching pages and
+# coming back, is then instant. After rerunning the backtest, wait 10 minutes
+# or restart Streamlit to see the new results.
+@st.cache_data(ttl=600, show_spinner="Loading accuracy results...")
+def _fetch(path: str, **params) -> dict:
+    """GET from the API, kept for 10 minutes.
+
+    Raises on any failure instead of returning None: Streamlit never caches
+    exceptions, so a failed call is tried again next time.
+    """
+    resp = requests.get(f"{API_URL}{path}", params=params or None, timeout=60)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def cached_get(path: str, **params):
+    """Like api_get, but cached. On failure, api_get shows the usual friendly error."""
     try:
-        resp = requests.get(f"{API_URL}/accuracy/summary", timeout=30)
-    except requests.ConnectionError:
+        return _fetch(path, **params)
+    except requests.RequestException:
+        return api_get(path, **params)
+
+
+def backtest_has_run():
+    """False if nobody has run the backtest on this database yet (the API answers 404).
+
+    This fetches the bike summary, which the page shows further down anyway,
+    so the check costs nothing extra: the second request comes from the cache.
+    """
+    try:
+        _fetch("/accuracy/summary", kind="bike")
+    except requests.HTTPError as error:
+        return error.response.status_code != 404
+    except requests.RequestException:
         return True  # let api_get below show the usual "can't reach the API" message
-    return resp.status_code != 404
+    return True
 
 
 if not backtest_has_run():
@@ -55,7 +86,7 @@ if station_label != "All stations":
 if horizon_label != "All":
     params["horizon_min"] = HORIZONS[horizon_label]
 
-report = api_get("/accuracy", **params)
+report = cached_get("/accuracy", **params)
 if report is None:
     st.stop()
 
@@ -97,7 +128,7 @@ st.dataframe(table[["We said", "Tests", said_col, real_col]], hide_index=True)
 
 # The big picture: by horizon, and busy vs. quiet stations 
 st.subheader("The big picture (all stations)")
-summary = api_get("/accuracy/summary", kind=kind)
+summary = cached_get("/accuracy/summary", kind=kind)
 if summary is None:
     st.stop()
 

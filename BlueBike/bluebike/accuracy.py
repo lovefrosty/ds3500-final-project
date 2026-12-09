@@ -297,8 +297,19 @@ def calibration(probabilities, outcomes):
     return rows
 
 
+# busy_station_ids() reads all of hourly_flows (~6 million rows, 2-5 s on the
+# full database), but the answer only changes when build_flows.py is rerun.
+# So we keep it per database file, like predict_rates() keeps the model:
+# after rebuilding hourly_flows, restart the API.
+_busy_by_database: dict[str, set[str]] = {}
+
+
 def busy_station_ids(conn):
     """The busier half of the stations, by average trips (departures + arrivals) per hour."""
+    database_file = conn.execute("PRAGMA database_list").fetchone()[2]  # "" if in memory
+    if database_file in _busy_by_database:
+        return _busy_by_database[database_file]
+
     activity = pd.read_sql_query(
         """
         SELECT station_id, AVG(departures + arrivals) AS trips_per_hour
@@ -307,7 +318,10 @@ def busy_station_ids(conn):
         conn,
     )
     middle = activity["trips_per_hour"].median()
-    return set(activity.loc[activity["trips_per_hour"] > middle, "station_id"])
+    busy = set(activity.loc[activity["trips_per_hour"] > middle, "station_id"])
+    if database_file:
+        _busy_by_database[database_file] = busy
+    return busy
 
 
 def accuracy_report(conn, kind="bike", station_id=None, horizon_min=None):
