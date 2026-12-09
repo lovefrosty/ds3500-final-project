@@ -68,7 +68,11 @@ sees how accurate our % chances have been.
 - Compares against a simple baseline ("there's a bike now, so there'll be one later")
   to show whether the model adds anything.
 - Saves backtest results to its own `backtest_results` table, with what really happened and the baseline guess.
-- Endpoints: `GET /accuracy`, `GET /accuracy/summary`
+- Endpoints: `GET /accuracy`, `GET /accuracy/summary` - Page: `app/pages/4_Accuracy_Check.py`. "Busy" means the busier half of stations by average trips per hour.
+- **Run it first:** `python scripts/run_backtest.py` fills the `backtest_results` table (about 1 minute on
+  `sample.db`). Use the same `BLUEBIKE_DB` as the API, and rerun it whenever the model or data changes.
+- **Tests** (`tests/test_accuracy.py`, 22 tests): finding the snapshot closest to a time (and gaps in the data), the midnight rule in Boston time (including daylight saving), the baseline guess, the backtest itself
+(skips data gaps, past-midnight targets and out-of-service stations, and measures from the snapshot actually used), saving results without duplicates, the score and calibration math, the summary by horizon and busy vs. quiet, and both endpoints (normal requests, 404 and 422 errors, and the "backtest not run yet" case).
 
 ### Why we only predict the same day
 The formula assumes **riders are the only thing changing a station's count**.
@@ -128,7 +132,11 @@ About 10 MB of database per day imported.
 - `python scripts/make_sample_db.py` rebuilds `data/sample.db` from the full database.
 
 ## Run the app
-Two terminals, both from the repo root:
+Once per database (and again after the model or data changes), compute the accuracy results for page 4:
+```bash
+python scripts/run_backtest.py       # about 1 minute on sample.db
+```
+Then two terminals, both from the repo root:
 ```bash
 uvicorn api.main:app --reload        # API at http://127.0.0.1:8000 (docs at /docs)
 streamlit run app/Home.py            # app at http://localhost:8501
