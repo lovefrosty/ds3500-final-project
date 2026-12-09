@@ -24,7 +24,9 @@ Streamlit → HTTP → FastAPI → SQLite + trained model.
 | All | Final polish: consistent look, home page, demo prep | Everyone | short branches off `main` | n/a |
 
 ## What each feature does
-Each feature has its own API endpoint, Streamlit page, test, branch and PR.
+Each feature has its own API endpoint, test, branch and PR, and its own Streamlit page
+except Part 2: its forecast is shown on the Availability page (Part 3), since
+live count ± expected rides = the prediction.
 
 ### Part 1: Station Explorer (Kai)
 **User:** picks a station → sees bikes, e-bikes and empty docks right now.
@@ -34,7 +36,8 @@ Each feature has its own API endpoint, Streamlit page, test, branch and PR.
 - Endpoint: `GET /stations/{id}/status`
 
 ### Part 2: Demand model (Arnav)
-**User:** picks a station and a date → sees expected departures and arrivals for each hour.
+**User:** sees the expected rides leaving and arriving per hour on the Availability
+page (Part 3), next to the % chances they produce. No separate page.
 - **The model:** for each station, day of week and hour, the average number of bikes
   that left and arrived in that hour (e.g. MIT, Tuesdays, 8am: 10.1 leaving, 15.9
   arriving). A station with no history gets the average of all stations.
