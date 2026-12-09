@@ -10,6 +10,14 @@ from api_client import api_get, station_options
 BOSTON = ZoneInfo("America/New_York")
 LAST_SLOT = time(23, 55)
 
+
+def as_chance(p: float) -> str:
+    """Show a chance as a whole percent, but never as 100%: nothing is certain,
+    so anything that would round up to 100% is shown as 99.9% instead."""
+    if p >= 0.995:
+        return "99.9%"
+    return f"{p:.0%}"
+
 st.title("Availability")
 st.write("Pick a station and when you plan to get there. We'll estimate your chance of "
          "finding a bike to ride and an empty dock to park in.")
@@ -51,11 +59,11 @@ if submitted:
 
     bike_col, dock_col = st.columns(2)
     with bike_col:
-        st.metric("Chance of a bike", f"{data['p_bike']:.0%}")
+        st.metric("Chance of a bike", as_chance(data["p_bike"]))
         st.progress(min(max(data["p_bike"], 0.0), 1.0))
         st.caption(f"{data['bikes_now']} bikes there now")
     with dock_col:
-        st.metric("Chance of an empty dock", f"{data['p_dock']:.0%}")
+        st.metric("Chance of an empty dock", as_chance(data["p_dock"]))
         st.progress(min(max(data["p_dock"], 0.0), 1.0))
         st.caption(f"{data['docks_now']} free docks there now")
 
