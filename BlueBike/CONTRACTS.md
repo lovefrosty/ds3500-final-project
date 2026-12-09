@@ -60,7 +60,7 @@ Expected response shapes are in the docstring at the top of each router file.
 | Part | API | Page | Test |
 |---|---|---|---|
 | 1 Station Explorer | `api/routers/stations.py` (TODOs) | `app/pages/1_Station_Explorer.py` | `tests/test_explorer.py` |
-| 2 Demand model | `api/routers/forecast.py`, `bluebike/model.py`, `scripts/train_model.py` | `app/pages/2_Forecast.py` | `tests/test_forecast.py` |
+| 2 Demand model | `api/routers/forecast.py`, `bluebike/model.py`, `scripts/train_model.py` | none: shown on `app/pages/3_Availability.py` | `tests/test_forecast.py` |
 | 3 Availability | `api/routers/availability.py`, `bluebike/simulate.py` | `app/pages/3_Availability.py` | `tests/test_availability.py` |
 | 4 Accuracy check | `api/routers/history.py`, `bluebike/accuracy.py`, `scripts/run_backtest.py` | `app/pages/4_Accuracy_Check.py` | `tests/test_accuracy.py` |
 

@@ -24,8 +24,7 @@ st.markdown(
     """
 **Pages**
 1. **Station Explorer**: live bikes and docks at any station, right now
-2. **Forecast**: expected rides in and out by hour
-3. **Availability**: your chance of finding a bike or a dock
-4. **Accuracy Check**: how often our % ances were right, tested on 8 weeks of past station counts
+2. **Availability**: your chance of finding a bike or a dock, from the live count plus expected rides in and out
+3. **Accuracy Check**: how often our % chances were right, tested on 8 weeks of past station counts
 """
 )
