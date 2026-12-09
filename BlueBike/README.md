@@ -154,6 +154,11 @@ Then two terminals, both from the repo root:
 uvicorn api.main:app --reload        # API at http://127.0.0.1:8000 (docs at /docs)
 streamlit run app/Home.py            # app at http://localhost:8501
 ```
+The app is laid out like a phone app: on a laptop it shows in a phone frame in the
+middle of the window; on a phone it fills the screen. `app/Home.py` draws the shared
+top bar and bottom tabs, colors and fonts are in `.streamlit/config.toml`, and the
+layout is in `app/style.css`. Pages need no styling code of their own. Start Streamlit
+from the BlueBike folder, or it won't find `.streamlit/config.toml`.
 
 ## Tests
 ```bash
