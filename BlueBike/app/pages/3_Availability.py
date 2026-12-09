@@ -12,11 +12,15 @@ LAST_SLOT = time(23, 55)
 
 
 def as_chance(p: float) -> str:
-    """Show a chance as a whole percent, but never as 100%: nothing is certain,
-    so anything that would round up to 100% is shown as 99.9% instead."""
-    if p >= 0.995:
+    """Show a chance as a whole percent, but never as 100% or 0%: nothing is
+    certain, so anything that would round up to 100% is shown as 99.9%, and
+    anything that would round down to 0% is shown as <1%."""
+    text = f"{p:.0%}"
+    if text == "100%":
         return "99.9%"
-    return f"{p:.0%}"
+    if text == "0%":
+        return "<1%"
+    return text
 
 st.title("Availability")
 st.write("Pick a station and when you plan to get there. We'll estimate your chance of "
