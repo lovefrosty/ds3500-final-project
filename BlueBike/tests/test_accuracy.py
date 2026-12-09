@@ -6,7 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from bluebike.accuracy import (
-    accuracy_report, accuracy_summary, baseline_guess, calibration, choose_start_times,
+    accuracy_report, accuracy_summary, baseline_guess, busy_station_ids, calibration,
+    choose_start_times,
     parse_utc, run_backtest, same_boston_day, save_results, score, snapshot_near,
     stand_in_simulate, to_utc_text,
 )
@@ -188,6 +189,27 @@ def test_accuracy_report_and_summary(conn):
     assert [row["horizon_min"] for row in summary["by_horizon"]] == [60, 180]
     # The test database has no trip counts, so no station counts as busy
     assert [row["group"] for row in summary["busy_vs_quiet"]] == ["quiet"]
+
+
+def test_busy_stations_are_worked_out_per_database(tmp_path):
+    """The busy list is kept in memory, but each database file gets its own."""
+    def database_where_busiest_is(name, station_id):
+        conn = get_connection(tmp_path / name)
+        conn.executemany(
+            "INSERT INTO hourly_flows (station_id, date, hour, day_of_week, month,"
+            " departures, arrivals) VALUES (?, '2026-09-01', 8, 1, 9, ?, ?)",
+            [("A1", 1, 1), ("B2", 1, 1), (station_id, 20, 20)],
+        )
+        conn.commit()
+        return conn
+
+    first = database_where_busiest_is("first.db", "C3")
+    second = database_where_busiest_is("second.db", "D4")
+    assert busy_station_ids(first) == {"C3"}
+    assert busy_station_ids(second) == {"D4"}
+    assert busy_station_ids(first) == {"C3"}   # the second database didn't replace it
+    first.close()
+    second.close()
 
 
 def test_no_results_returns_none(conn):
