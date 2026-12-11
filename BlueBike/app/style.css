@@ -192,6 +192,12 @@ footer {
   overflow: visible !important;
   text-overflow: clip !important;
 }
+/* Side-by-side metric cards: "Chance of an empty dock" wraps to two lines while
+   "Chance of a bike" fits on one, which pushes the second card's value, progress
+   bar and caption 10px lower. Reserve two lines in both so the pair lines up. */
+[data-testid="stMetricLabel"] {
+  min-height: 2.45em;
+}
 [data-testid="stForm"] {
   padding: 16px;
 }
