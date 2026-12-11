@@ -1,0 +1,26 @@
+# Streamlit settings for the app. Streamlit reads this file from the folder you
+# start it in, so run `streamlit run app/Home.py` from the BlueBike folder.
+# Colors and fonts live here; the phone-style layout lives in app/style.css.
+
+[theme]
+base = "light"
+primaryColor = "#2370cd"             # buttons, selected tab, links
+backgroundColor = "#f3f5f9"          # the screen behind the cards
+secondaryBackgroundColor = "#ffffff" # inputs and dropdowns: white on the gray screen
+textColor = "#0f172a"
+borderColor = "#e3e8ef"
+showWidgetBorder = true
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap, sans-serif"
+baseRadius = "0.85rem"
+buttonRadius = "full"
+headingFontWeights = [800, 700, 700]
+headingFontSizes = ["1.85rem", "1.3rem", "1.1rem"]
+metricValueFontSize = "1.75rem"
+metricValueFontWeight = 700
+paddingTop = "0rem"
+# Chart colors, in a fixed order (series 1 is always blue, series 2 orange, ...).
+# Checked for color-blind separation against the gray screen (#f3f5f9).
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+[client]
+toolbarMode = "minimal"

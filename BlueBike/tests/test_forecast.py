@@ -70,3 +70,46 @@ def test_unknown_station_is_404(client):
 def test_malformed_date_is_422(client):
     resp = client.get("/forecast", params={"station_id": VALID_STATION, "date": "12-05-2026"})
     assert resp.status_code == 422
+
+
+# --- The model itself: averages per station, day of week and hour ---------------
+
+@pytest.fixture
+def tiny_db(tmp_path):
+    """A database with two Tuesdays (day_of_week=1) at 8am of trips.
+
+    Station A had 2 then 4 departures, station B had 0 then 2; arrivals are 1
+    everywhere. Plus one row AFTER the training cutoff that must be ignored.
+    """
+    conn = get_connection(tmp_path / "tiny.db")
+    conn.executemany(
+        "INSERT INTO hourly_flows (station_id, date, hour, day_of_week, month, departures, arrivals) "
+        "VALUES (?, ?, 8, 1, ?, ?, 1)",
+        [("A", "2026-09-01", 9, 2), ("A", "2026-09-08", 9, 4),
+         ("B", "2026-09-01", 9, 0), ("B", "2026-09-08", 9, 2),
+         ("A", "2026-10-13", 10, 99)],  # after the cutoff: not used
+    )
+    conn.commit()
+    return conn
+
+
+def test_model_is_the_station_average(tiny_db):
+    from bluebike.model import lookup_rates, read_model
+    from train_model import save_model
+    assert save_model(tiny_db) == 2  # one row each for A and B (Tuesday, 8am)
+    model = read_model(tiny_db)
+    assert lookup_rates(model, "A", 1, 8) == (3.0, 1.0)  # (2 + 4) / 2; the 99 is ignored
+    assert lookup_rates(model, "B", 1, 8) == (1.0, 1.0)  # (0 + 2) / 2
+
+
+def test_unknown_station_gets_the_all_stations_average(tiny_db):
+    from bluebike.model import lookup_rates, read_model
+    from train_model import save_model
+    save_model(tiny_db)
+    model = read_model(tiny_db)
+    assert lookup_rates(model, "NEW", 1, 8) == (2.0, 1.0)  # (3 + 1) / 2
+
+
+def test_no_model_yet_reads_as_none(tmp_path):
+    from bluebike.model import read_model
+    assert read_model(get_connection(tmp_path / "empty.db")) is None

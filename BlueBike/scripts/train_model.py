@@ -1,139 +1,161 @@
-"""Part 2: train the hourly demand model and save it to models/rate_model.pkl.
+"""Part 2: build the demand model into the `rate_model` table.
+
+The model is a table of averages: for each station, day of week and hour,
+how many bikes left and arrived on average (see bluebike/model.py). It is
+built with one SQL query (BUILD_SQL below) over the hourly_flows table.
 
 Usage (from the BlueBike folder):
-    python scripts/train_model.py --sample   # quick debug run on data/sample.db (Oct 2025)
     python scripts/train_model.py            # real run on the full database
+    BLUEBIKE_DB=data/sample.db python scripts/train_model.py --sample
+                                             # quick run on the sample (Oct 2025);
+                                             # replaces sample.db's model, don't commit it
 
 Only trips before 2026-10-07 are ever used, so Part 4 can test on Oct 7 - Dec 3.
+
+What it does:
+    1. TEST: hold back the last few weeks, build the averages from the weeks
+       before, predict the held-back weeks, and print how close we got,
+       next to the BASELINE: each station's overall average, the same number
+       for every hour of every day. The model must beat it; otherwise knowing
+       the day and hour isn't helping.
+    2. SAVE: build the averages again from ALL the weeks into rate_model.
 """
 import argparse
-import pickle
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bluebike.db import get_connection  # noqa: E402
-from bluebike.model import MODEL_PATH, rate_from_tables  # noqa: E402
 
-TRAIN_CUTOFF = "2026-10-07"          # never train on this date or later
-FULL_VALID_START = "2026-09-01"      # real run: validate on Sep 1 - Oct 6, 2026
-SAMPLE_VALID_START = "2025-10-25"    # debug run: validate on the last week of the sample
-TARGETS = ["departures", "arrivals"]
-K_CHOICES = [2, 5, 10, 20, 50]
+TRAIN_CUTOFF = "2026-10-07"        # never use this date or later
+FULL_TEST_START = "2026-09-01"     # real run: test on Sep 1 - Oct 6, 2026
+SAMPLE_TEST_START = "2025-10-25"   # sample run: test on the last week of Oct 2025
+
+# The whole model: average departures and arrivals per station, day of week and hour,
+# using only trips before the given date.
+BUILD_SQL = """
+    SELECT station_id, day_of_week, hour,
+           AVG(departures) AS departures,
+           AVG(arrivals)   AS arrivals
+    FROM hourly_flows
+    WHERE date < ?
+    GROUP BY station_id, day_of_week, hour
+"""
+
+# The baseline: each station's overall average per hour, ignoring day and hour.
+BASELINE_SQL = """
+    SELECT station_id,
+           AVG(departures) AS departures,
+           AVG(arrivals)   AS arrivals
+    FROM hourly_flows
+    WHERE date < ?
+    GROUP BY station_id
+"""
+
+# For testing: each held-back station-hour, what really happened, what the model
+# built from the earlier weeks (temp.test_model) predicts, and what the baseline
+# (temp.test_baseline) predicts. A station with no history gets the all-stations
+# average: for the model, for that day and hour (same as bluebike/model.py);
+# for the baseline, over all hours.
+TEST_SQL = """
+    SELECT f.departures, f.arrivals,
+           COALESCE(m.departures, city.departures) AS model_departures,
+           COALESCE(m.arrivals,   city.arrivals)   AS model_arrivals,
+           COALESCE(b.departures, (SELECT AVG(departures) FROM temp.test_baseline)) AS baseline_departures,
+           COALESCE(b.arrivals,   (SELECT AVG(arrivals)   FROM temp.test_baseline)) AS baseline_arrivals
+    FROM hourly_flows f
+    LEFT JOIN temp.test_model m USING (station_id, day_of_week, hour)
+    LEFT JOIN temp.test_baseline b USING (station_id)
+    JOIN (SELECT day_of_week, hour, AVG(departures) AS departures, AVG(arrivals) AS arrivals
+          FROM temp.test_model GROUP BY day_of_week, hour) city USING (day_of_week, hour)
+    WHERE f.date >= ? AND f.date < ?
+"""
 
 
-def load_flows():
-    conn = get_connection()
-    try:
-        df = pd.read_sql_query(
-            "SELECT station_id, date, hour, day_of_week, month, departures, arrivals "
-            "FROM hourly_flows WHERE date < ?",
-            conn,
-            params=(TRAIN_CUTOFF,),
-        )
-    finally:
-        conn.close()
-    return df
+def save_model(conn, before: str = TRAIN_CUTOFF) -> int:
+    """Replace rate_model with averages from trips before `before`. Returns the row count."""
+    conn.execute("DELETE FROM rate_model")
+    conn.execute(f"INSERT INTO rate_model {BUILD_SQL}", (before,))
+    conn.commit()
+    return conn.execute("SELECT COUNT(*) FROM rate_model").fetchone()[0]
 
 
-def fit_tables(train):
-    """Lookup tables for both targets. k is chosen later."""
-    use_month = train["month"].nunique() > 1
-    model = {"use_month": use_month}
+def score(pred: np.ndarray, actual: np.ndarray) -> dict:
+    """How close predictions came to what really happened."""
+    safe = np.clip(pred, 1e-9, None)  # Poisson loss can't take log(0)
+    return {
+        "avg_predicted": float(pred.mean()),
+        "mae": float(np.abs(pred - actual).mean()),
+        "poisson_loss": float(np.mean(safe - actual * np.log(safe))),
+        "said_zero_but_bikes_moved": float(((pred == 0) & (actual > 0)).mean()),
+    }
 
-    for target in TARGETS:
-        overall = train[target].mean()
 
-        cell_stats = train.groupby(["station_id", "day_of_week", "hour"])[target].agg(["mean", "count"])
-        cell = {
-            (s, int(d), int(h)): (float(m), int(c))
-            for (s, d, h), m, c in zip(cell_stats.index, cell_stats["mean"], cell_stats["count"])
+def test_model(conn, test_start: str) -> dict:
+    """Build the model and baseline from before `test_start`, predict test_start..cutoff, compare."""
+    for name, sql in [("test_model", BUILD_SQL), ("test_baseline", BASELINE_SQL)]:
+        conn.execute(f"DROP TABLE IF EXISTS temp.{name}")
+        conn.execute(f"CREATE TEMP TABLE {name} AS {sql}", (test_start,))
+    rows = pd.read_sql_query(TEST_SQL, conn, params=(test_start, TRAIN_CUTOFF))
+    conn.execute("DROP TABLE temp.test_model")
+    conn.execute("DROP TABLE temp.test_baseline")
+
+    results = {"station_hours": len(rows)}
+    for target in ["departures", "arrivals"]:
+        actual = rows[target].to_numpy()
+        results[target] = {
+            "avg_actual": float(actual.mean()),
+            "model": score(rows[f"model_{target}"].to_numpy(), actual),
+            "baseline": score(rows[f"baseline_{target}"].to_numpy(), actual),
         }
-
-        station_level = (train.groupby("station_id")[target].mean() / overall).to_dict()
-
-        profile_series = train.groupby(["day_of_week", "hour"])[target].mean()
-        profile = {(int(d), int(h)): float(v) for (d, h), v in profile_series.items()}
-
-        month_level = {}
-        if use_month:
-            month_level = {int(m): float(v) for m, v in
-                           (train.groupby("month")[target].mean() / overall).items()}
-
-        model[target] = {
-            "overall": float(overall),
-            "cell": cell,
-            "station_level": station_level,
-            "profile": profile,
-            "month_level": month_level,
-        }
-    return model
+    return results
 
 
-def mae(model, valid, k, use_month):
-    """Mean absolute error for departures and arrivals on the validation rows."""
-    rows = list(zip(valid["station_id"], valid["day_of_week"], valid["hour"], valid["month"]))
-    errors = {}
-    for target in TARGETS:
-        table = model[target]
-        preds = [rate_from_tables(table, k, use_month, s, int(d), int(h), int(m))
-                 for s, d, h, m in rows]
-        errors[target] = (pd.Series(preds, index=valid.index) - valid[target]).abs().mean()
-    return errors
+def print_results(results: dict) -> None:
+    for target in ["departures", "arrivals"]:
+        r = results[target]
+        print(f"\n  {target} (actual average {r['avg_actual']:.2f} per station-hour)")
+        print(f"    {'':38}{'model':>10}{'baseline':>10}")
+        for key, label, fmt in [("avg_predicted", "average predicted", "{:.2f}"),
+                                ("mae", "average miss (MAE), bikes", "{:.3f}"),
+                                ("poisson_loss", "Poisson loss (lower is better)", "{:.4f}"),
+                                ("said_zero_but_bikes_moved", "said 0 but bikes moved", "{:.1%}")]:
+            print(f"    {label:38}{fmt.format(r['model'][key]):>10}{fmt.format(r['baseline'][key]):>10}")
+        beats = r["model"]["poisson_loss"] < r["baseline"]["poisson_loss"]
+        print(f"    -> model {'BEATS' if beats else 'DOES NOT BEAT'} the baseline on Poisson loss")
 
 
-def fmt(errors):
-    return f"departures MAE {errors['departures']:.3f}, arrivals MAE {errors['arrivals']:.3f}"
-
-
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sample", action="store_true", help="debug split for data/sample.db")
+    parser.add_argument("--sample", action="store_true", help="use the test split for data/sample.db")
     args = parser.parse_args()
 
-    flows = load_flows()
-    if flows.empty:
-        sys.exit("No hourly_flows rows before 2026-10-07. Check BLUEBIKE_DB.")
-    print(f"Loaded {len(flows):,} rows from {flows['date'].min()} to {flows['date'].max()}")
+    conn = get_connection()
+    first, last = conn.execute(
+        "SELECT MIN(date), MAX(date) FROM hourly_flows WHERE date < ?", (TRAIN_CUTOFF,)).fetchone()
+    if first is None:
+        sys.exit(f"No hourly_flows rows before {TRAIN_CUTOFF}. Check BLUEBIKE_DB.")
+    print(f"Trip history: {first} to {last}")
 
-    valid_start = SAMPLE_VALID_START if args.sample else FULL_VALID_START
-    train = flows[flows["date"] < valid_start]
-    valid = flows[flows["date"] >= valid_start]
-    if train.empty or valid.empty:
-        sys.exit(f"Split at {valid_start} left train or validation empty. "
+    # 1. TEST
+    test_start = SAMPLE_TEST_START if args.sample else FULL_TEST_START
+    if not first < test_start <= last:
+        sys.exit(f"Can't test from {test_start}: the data runs {first} to {last}. "
                  "Use --sample for data/sample.db.")
-    print(f"Train: {len(train):,} rows   Validation: {len(valid):,} rows (from {valid_start})\n")
+    results = test_model(conn, test_start)
+    print(f"\nTest: averages from before {test_start}, predicting {test_start} to {last} "
+          f"({results['station_hours']:,} station-hours)")
+    print("  model    = that station's average for that day of week and hour")
+    print("  baseline = that station's overall average, the same every hour")
+    print_results(results)
 
-    tables = fit_tables(train)
-
-    # Baseline: plain station/day/hour average (no pooling, no seasonality)
-    baseline = mae(tables, valid, k=0, use_month=False)
-    print(f"Baseline:          {fmt(baseline)}")
-
-    best_k, best_errors = None, None
-    for k in K_CHOICES:
-        errors = mae(tables, valid, k=k, use_month=tables["use_month"])
-        print(f"Pooled model k={k:<3} {fmt(errors)}")
-        if best_errors is None or sum(errors.values()) < sum(best_errors.values()):
-            best_k, best_errors = k, errors
-
-    improvement = 1 - sum(best_errors.values()) / sum(baseline.values())
-    print(f"\nBest: k={best_k}  ({improvement:.1%} lower total MAE than the baseline)")
-    if improvement <= 0:
-        print("WARNING: the model does not beat the baseline on this split.")
-
-    # Refit on ALL pre-cutoff data with the chosen k, then save
-    final = fit_tables(flows)
-    final["k"] = best_k
-    final["baseline_mae"] = baseline
-    final["model_mae"] = best_errors
-
-    MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with open(MODEL_PATH, "wb") as f:
-        pickle.dump(final, f)
-    print(f"Saved model to {MODEL_PATH}")
+    # 2. SAVE
+    count = save_model(conn)
+    conn.close()
+    print(f"\nSaved {count:,} station/day/hour averages to the rate_model table")
 
 
 if __name__ == "__main__":
