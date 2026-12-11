@@ -109,7 +109,7 @@ screen (Part 3), next to the % chances they produce.
 - **Same day only:** the target time must be after now and before midnight tonight
   (Boston time). Anything else returns a clear error (HTTP 422), e.g.
   "We can only predict up to midnight tonight." No historical fallback.
-- Saves every prediction to the `predictions` table.
+- Saves every prediction to the `predictions` table (a log only; no part reads it, see Part 4).
 - The simulation is a plain function in `bluebike/simulate.py`, so Part 4 reuses it.
 - Endpoint: `GET /availability`
 
@@ -131,6 +131,8 @@ bike or dock → sees how accurate our % chances have been (see "Results" above)
 - Endpoints: `GET /accuracy`, `GET /accuracy/summary`
 - **Tests** (`tests/test_accuracy.py`, 23 tests): finding the snapshot closest to a time (and gaps in the data), the midnight rule in Boston time (including daylight saving), the baseline guess, the backtest itself
   (skips data gaps, past-midnight targets and out-of-service stations, and measures from the snapshot actually used), saving results without duplicates, the score and calibration math, the summary by horizon and busy vs. quiet, and both endpoints (normal requests, 404 and 422 errors, and the "backtest not run yet" case).
+- **Why not the `predictions` table?** Those are live predictions about later today, and our station-count history stops on Dec 3, so there's nothing to check them against. Part 4 remakes past predictions exactly the way the app does instead.
+- **What it tells you:** how good the model was on 8 past weeks it never saw. It can't grade today's predictions, but they come from the same code, so it's our best guide to how far to trust them.
 
 ### Why we only predict the same day
 The formula assumes **riders are the only thing changing a station's count**.
