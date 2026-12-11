@@ -10,7 +10,7 @@ import _path  # noqa: F401
 
 import argparse
 
-from bluebike.config import DB_PATH, SAMPLE_DB_PATH
+from bluebike.config import BUILD_DB_PATH, SAMPLE_DB_PATH
 from bluebike.db import get_connection
 
 
@@ -20,9 +20,9 @@ def main() -> None:
     parser.add_argument("--month", help="YYYY-MM to keep (default: latest in the data)")
     args = parser.parse_args()
 
-    if SAMPLE_DB_PATH.exists():
-        SAMPLE_DB_PATH.unlink()
-    src = get_connection(DB_PATH)
+    if BUILD_DB_PATH.resolve() == SAMPLE_DB_PATH.resolve() or not BUILD_DB_PATH.exists():
+        raise SystemExit(f"Needs the full database at {BUILD_DB_PATH}. Build it first (see README).")
+    src = get_connection(BUILD_DB_PATH)
     month = args.month or src.execute("SELECT substr(MAX(date), 1, 7) FROM hourly_flows").fetchone()[0]
     if month is None:
         raise SystemExit("hourly_flows is empty. Run scripts/build_flows.py first.")
@@ -36,8 +36,12 @@ def main() -> None:
         raise SystemExit("No stations matched. Run scripts/load_stations.py first.")
     src.close()
 
+    # Only now, with the full data checked, replace the old sample.
+    if SAMPLE_DB_PATH.exists():
+        SAMPLE_DB_PATH.unlink()
+
     dst = get_connection(SAMPLE_DB_PATH)  # creates the empty tables
-    dst.execute("ATTACH DATABASE ? AS src", (str(DB_PATH),))
+    dst.execute("ATTACH DATABASE ? AS src", (str(BUILD_DB_PATH),))
     marks = ",".join("?" * len(top))
     dst.execute(f"INSERT INTO stations SELECT * FROM src.stations WHERE station_id IN ({marks})", top)
     dst.execute(f"""INSERT INTO hourly_flows SELECT * FROM src.hourly_flows

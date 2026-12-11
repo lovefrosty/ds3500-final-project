@@ -158,13 +158,16 @@ pip install -r requirements.txt
 ```
 
 ## Getting the data
-**Quick start:** `data/sample.db` is in the repo (20 busiest stations, one month).
-Point everything at it:
-```bash
-export BLUEBIKE_DB=data/sample.db
-```
+**Quick start: nothing to do.** `data/sample.db` is in the repo (the 20 busiest
+stations, with their snapshots and accuracy results), and the app uses it
+automatically when you don't have the full data. The home screen says so.
 
-**Full data** (`data/bluebikes.db`, about 1 GB, not in the repo):
+The full data (`data/bluebikes.db`, about 1 GB) is too big for GitHub, so on a fresh
+clone you see 20 stations and sample-sized accuracy results, not the ~590 stations and
+the results above. To see exactly the same as on a machine that has it, either copy
+that machine's `data/bluebikes.db` into your `data/` folder, or build it yourself:
+
+**Full data:**
 ```bash
 python scripts/load_stations.py          # station list from the live feed
 python scripts/build_flows.py            # downloads ~14 months of trips -> hourly_flows
@@ -179,15 +182,11 @@ python scripts/train_model.py            # builds the rate_model table (~10 s)
   The daily CSVs are in the repo (`data/raw/bu-logs/`), so the import doesn't download them.
   **Oct 7 – Dec 3 is our fixed snapshot dataset; we are not collecting more.**
   Coverage is near-complete from Oct 7 to about Nov 22 and thinner after that.
-- `python scripts/make_sample_db.py` rebuilds `data/sample.db` from the full database.
+- `python scripts/make_sample_db.py` rebuilds `data/sample.db` from the full database; then
+  run `BLUEBIKE_DB=data/sample.db python scripts/run_backtest.py` to add its accuracy results.
 
 ## Run the app
-Once per database (and again after the model or data changes), compute the accuracy
-results for the Accuracy screen. Use the same `BLUEBIKE_DB` as the API:
-```bash
-python scripts/run_backtest.py       # about 1 minute on sample.db, ~17 minutes on the full data
-```
-Then two terminals, both in this `BlueBike` folder:
+Two terminals, both in this `BlueBike` folder:
 ```bash
 uvicorn api.main:app --reload        # API at http://127.0.0.1:8000 (docs at /docs)
 streamlit run app/Home.py            # app at http://localhost:8501
@@ -195,6 +194,14 @@ streamlit run app/Home.py            # app at http://localhost:8501
 Start Streamlit from the `BlueBike` folder, or it won't find `.streamlit/config.toml`
 and the app loses its colors and fonts.
 
+**Which database:** `BLUEBIKE_DB` if you set it; otherwise `data/bluebikes.db` if you
+have built it; otherwise `data/sample.db`. The API's `/health` shows which one it's using.
+
+**Accuracy results:** the sample already has them. On the full data (and again after the
+model or data changes), compute them once, using the same database as the API:
+```bash
+python scripts/run_backtest.py       # ~17 minutes on the full data, under 1 minute on the sample
+```
 The Accuracy screen keeps each answer for 10 minutes, so after rerunning the backtest,
 restart Streamlit (or wait) to see the new results.
 

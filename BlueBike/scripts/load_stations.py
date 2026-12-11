@@ -5,6 +5,7 @@ Rerun any time; existing stations are updated in place.
 """
 import _path  # noqa: F401
 
+from bluebike.config import BUILD_DB_PATH
 from bluebike.db import get_connection
 from bluebike.gbfs import fetch_station_info
 
@@ -24,7 +25,7 @@ def save_stations(conn, rows: list[dict]) -> int:
 
 def main() -> None:
     rows = fetch_station_info()
-    conn = get_connection()
+    conn = get_connection(BUILD_DB_PATH)  # the full database, never the sample
     n = save_stations(conn, rows)
     print(f"Saved {n} stations. Example: {rows[0]['station_id']} = {rows[0]['name']}")
 
