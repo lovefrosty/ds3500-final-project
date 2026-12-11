@@ -105,10 +105,10 @@ def baseline_guess(bikes_now: int, docks_now: int) -> tuple[float, float]:
 
 
 # ---------------------------------------------------------------------------
-# A stand-in for Patty's simulation, until hers is merged
+# A stand-in for Paddy's simulation, until his is merged
 # ---------------------------------------------------------------------------
 def stand_in_simulate(station_id, bikes_now, docks_now, start_dt, target_dt, runs=1000):
-    """TEMPORARY. Same inputs and outputs as Patty's simulate() will have.
+    """TEMPORARY. Same inputs and outputs as Paddy's simulate() will have.
 
     It isn't a real model: it starts from the baseline guess and fades toward
     50/50 the further ahead you look (halfway every 3 hours). It only exists
@@ -124,7 +124,7 @@ def stand_in_simulate(station_id, bikes_now, docks_now, start_dt, target_dt, run
 
 
 def get_simulation():
-    """Use Patty's simulate() if it's been merged, otherwise the stand-in.
+    """Use Paddy's simulate() if it's been merged, otherwise the stand-in.
 
     Returns (function, method_name). method_name is saved with each result,
     so we always know which simulation produced it.
