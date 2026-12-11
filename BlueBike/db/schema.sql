@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS status_snapshots (
 );
 CREATE INDEX IF NOT EXISTS idx_snapshots_ts ON status_snapshots (ts);
 
--- Every availability prediction the app makes (written by Part 3, read by Part 4).
+-- Every availability prediction the app makes (written by Part 3). A log only: no part reads it; Part 4 uses backtest_results instead.
 CREATE TABLE IF NOT EXISTS predictions (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at   TEXT NOT NULL,      -- UTC ISO
