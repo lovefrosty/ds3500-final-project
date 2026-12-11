@@ -1,178 +1,173 @@
-# 🚲 Bluebikes Availability
+# Bluebikes Availability
 
 **Will there be a bike when I get there? Will there be a dock?**
-Pick a Bluebikes station and a time later today, and the app estimates your chance of
-finding a bike to ride and an empty dock to park in.
 
-It starts from the live station feed (how many bikes are there now), adds and removes
-the rides we expect from five months of Bluebikes trip history (how many bikes usually
-leave and arrive at that station at that hour), and simulates the time until you
-arrive 2,000 times:
+Pick a Boston-area Bluebikes station and an arrival time later today. The app
+shows the live inventory and estimates the chance of finding a bike to rent
+and an empty dock for a return.
 
-> **live count ± expected rides = your chance**
+Streamlit calls FastAPI over HTTP. FastAPI reads the live Bluebikes GBFS feed
+and a local SQLite database. The demand model is a table of hourly rates built
+with SQL from historical trips.
 
-**Predictions are same-day only: from now until midnight tonight (Boston time).**
-See "Why we only predict the same day" below.
+## Quick start
 
-Streamlit → HTTP → FastAPI → SQLite. The model is a table in the database, built with
-one SQL query.
+Requires Python 3.10+. Start from the repository root.
 
-## The app
-The app is laid out like a phone app: on a laptop it shows in a phone frame in the
-middle of the window; on a phone it fills the screen. A tab bar at the bottom switches
-between four screens.
-
-| Screen | What you do | What you see |
-|---|---|---|
-| **Home** | Tap "Check a station", or one of the screen cards | What the app does, the formula, and how many stations are live |
-| **Explore** (Part 1) | Pick a station | Bikes (classic and e-bikes), empty docks and capacity right now, with a warning if the station isn't renting or returning |
-| **Availability** (Parts 2 + 3) | Pick a station and a time later today | % chance of a bike and % chance of an empty dock, the bikes and docks there now, and the expected rides per hour behind the numbers |
-| **Accuracy** (Part 4) | Pick a station (or all), how far ahead, and bike or dock | How often our past % chances were right, compared with a simple baseline |
-
-Chances are shown as whole percents but never as 100% or 0%, since nothing is certain:
-those show as **99.9%** and **<1%**.
-
-## Results
-We tested the app on 8 weeks of real station counts (Oct 7 – Dec 3, 2026): 608,028 past
-moments across about 590 stations, each predicted the way the app would, then checked
-against what really happened. Scores are how far off our % chances were, on average
-(the Brier score). **Lower is better.** The baseline guesses "what you see now is what
-you'll get".
-
-| | Our score | Baseline | Really had one |
-|---|---|---|---|
-| Chance of a bike | **0.037** | 0.065 | 94% of the time |
-| Chance of an empty dock | **0.030** | 0.051 | 95% of the time |
-
-Chance of a bike, by how far ahead:
-
-| How far ahead | 30 min | 1 h | 3 h | 6 h | 12 h |
-|---|---|---|---|---|---|
-| Our score | **0.024** | **0.030** | **0.043** | **0.051** | **0.051** |
-| Baseline | 0.033 | 0.045 | 0.078 | 0.101 | 0.112 |
-
-- **We beat the baseline at every horizon,** for bikes and docks, and the gap grows the
-  further ahead you look.
-- **Busy stations are harder:** a bike score of 0.052 at the busier half of stations vs.
-  0.022 at the quieter half. Busy hubs get more rebalancing trucks, which the model can't see.
-- **The % chances can be trusted:** when we said 70–80%, there was a bike 77% of the
-  time; 80–90% came true 88% of the time. The one weak spot is very low chances: when we
-  said under 10% (4% on average), there was a bike 12% of the time.
-
-The Accuracy screen shows all of this, for any station and horizon.
-
-## Team and features
-| Part | Feature | Owner | Test |
-|---|---|---|---|
-| 0 | Data foundation: station list, station-count history (BU log import), trip-history pipeline | Kai | `tests/test_trips.py`, `tests/test_gbfs_and_db.py` |
-| 1 | Station Explorer: live bikes/docks for any station (the live count Part 3 starts from) | Kai | `tests/test_explorer.py` |
-| 2 | Demand model: how many bikes leave and arrive, by station and hour | Arnav | `tests/test_forecast.py` |
-| 3 | Availability: % chance of finding a bike / a dock, later today | Paddy | `tests/test_availability.py` |
-| 4 | Accuracy check: are our % chances right? | Khanh | `tests/test_accuracy.py` |
-| All | Phone-app look, home screen, demo | Everyone | n/a |
-
-## What each feature does
-Each feature has its own API endpoint, test and Streamlit screen, except Part 2: its
-forecast is shown on the Availability screen (Part 3), since
-live count ± expected rides = the prediction.
-
-### Part 1: Station Explorer (Kai)
-**User:** picks a station → sees bikes, e-bikes and empty docks right now.
-- Live counts: one download of the GBFS feed covers every station; it's cached 60 s.
-- The lookup is a plain function, `bluebike.live.get_live_status(conn, station_id)`,
-  so Part 3 gets its starting count from the same cache (called directly, not over HTTP).
-- Endpoint: `GET /stations/{id}/status`
-
-### Part 2: Demand model (Arnav)
-**User:** sees the expected rides leaving and arriving per hour on the Availability
-screen (Part 3), next to the % chances they produce.
-- **The model:** for each station, day of week and hour, the average number of bikes
-  that left and arrived in that hour (e.g. MIT, Tuesdays, 8am: 10.1 leaving, 15.9
-  arriving). A station with no history gets the average of all stations.
-  Built with one SQL query from `hourly_flows` into the `rate_model` table
-  (`python scripts/train_model.py`, ~3 s).
-- **Trained on trips before Oct 7, 2026,** so Part 4 can test it on Oct 7 – Dec 3
-  without the model having seen those weeks.
-- **Beats a simple baseline** (each station's overall average: the same number for every
-  hour of every day). `train_model.py` trains on everything before Sep 1, predicts
-  the available Oct 1–6 station-hours in our held-out window, and prints both
-  errors side by side. On the project dataset the model is off by
-  0.89 bikes an hour where the baseline is off by 1.26 (arrivals: 0.88 vs 1.28).
-- Provides `predict_rates(station_id, target_dt)` for Part 3.
-- Endpoint: `GET /forecast` (expected departures and arrivals for each hour of a day)
-
-### Part 3: Availability (Paddy)
-**User:** picks a station and a time **later today** → sees % chance of finding a bike and % chance of finding a dock.
-- Starts from the live count (Part 1's lookup), applies Part 2's rates for the
-  minutes until the target time, simulates 2,000 times, and reports the share of
-  runs with ≥ 1 bike and ≥ 1 empty dock.
-- **Same day only:** the target time must be after now and before midnight tonight
-  (Boston time). Anything else returns a clear error (HTTP 422), e.g.
-  "We can only predict up to midnight tonight." No historical fallback.
-- Saves every prediction to the `predictions` table (a log only; no part reads it, see Part 4).
-- The simulation is a plain function in `bluebike/simulate.py`, so Part 4 reuses it.
-- Endpoint: `GET /availability`
-
-### Part 4: Accuracy check (Khanh)
-**User:** picks a station (or all), a time horizon (30 min, 1, 3, 6 or 12 hours) and
-bike or dock → sees how accurate our % chances have been (see "Results" above).
-- **Backtest on our 8 weeks of snapshots:** pick past moments (every 3 hours from 6am
-  to 9pm), use the snapshot at that moment as the "live" count, run Part 3's simulation
-  with Part 2's rates, then check the snapshot at the target time: was there really a
-  bike? A dock?
-- Same rule as the app: the target time is always on the same day as the start
-  moment (before midnight).
-- Reports results by horizon and by **busy vs. quiet stations** ("busy" = the busier
-  half of stations by average trips per hour).
-- Shows a calibration chart and table: "When we said 70–80%, there was a bike 77% of the time."
-- Compares against a simple baseline ("there's a bike now, so there'll be one later")
-  to show that the model adds something.
-- Saves backtest results to the `backtest_results` table, with what really happened and the baseline guess.
-- Endpoints: `GET /accuracy`, `GET /accuracy/summary`
-- **Tests** (`tests/test_accuracy.py`, 23 tests): finding the snapshot closest to a time (and gaps in the data), the midnight rule in Boston time (including daylight saving), the baseline guess, the backtest itself
-  (skips data gaps, past-midnight targets and out-of-service stations, and measures from the snapshot actually used), saving results without duplicates, the score and calibration math, the summary by horizon and busy vs. quiet, and both endpoints (normal requests, 404 and 422 errors, and the "backtest not run yet" case).
-- **Why not the `predictions` table?** Those are live predictions about later today, and our station-count history stops on Dec 3, so there's nothing to check them against. Part 4 remakes past predictions exactly the way the app does instead.
-- **What it tells you:** how good the model was on 8 past weeks it never saw. It can't grade today's predictions, but they come from the same code, so it's our best guide to how far to trust them.
-
-### Why we only predict the same day
-The formula assumes **riders are the only thing changing a station's count**.
-Bluebikes also moves bikes with **rebalancing trucks**, which aren't in the trip data.
-
-- **Overnight, trucks dominate.** Center Plaza is empty 84% of weekdays at 4am and
-  only 5% at 6am. Almost no one rides then; trucks restock it. Predicting across
-  midnight would miss that every time.
-- **During the day, a truck visit at any one station is rare.** In our snapshots
-  (Oct 7 – Nov 22), jumps of 8+ bikes within 10–15 minutes, the sign of a truck,
-  happened about 63 times a day across ~590 stations: roughly once every 9–10 days
-  per station on average, more often at busy hubs.
-
-So between "now" and a time later today, the chance a truck changes the count is
-low, and the formula (live count ± riders arriving and leaving) holds up. The
-backtest confirms it: we beat the baseline even 12 hours ahead.
-
-See **[CONTRACTS.md](CONTRACTS.md)** for the shared tables, function signatures and endpoints.
-
-## Setup
-Requires Python 3.10+. Run every command below from this `BlueBike` folder.
 ```bash
-python -m venv .venv && source .venv/bin/activate   # optional but recommended
-pip install -r requirements.txt
+cd BlueBike
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
-## Getting the data
-
-**Quick start.** The bundled `data/sample.db` has 20 stations, their hourly
-rates, snapshots and precomputed Accuracy results. With no full database
-and no `BLUEBIKE_DB` override, the app selects the sample automatically.
-Start the two servers below. Explore and Availability need the live
-Bluebikes feed.
-
-**Full data.** The reported results use a larger `data/bluebikes.db`.
-Copy that database from a teammate who has it, or build it from the fixed
-set of trip months and station snapshots used for the project. In a shell
-with the default database settings, run:
+Open a second terminal in the same `BlueBike` folder for Streamlit.
 
 ```bash
+source .venv/bin/activate
+python -m streamlit run app/Home.py --server.address 127.0.0.1
+```
+
+Open [the app](http://localhost:8501) or [the API docs](http://127.0.0.1:8000/docs).
+On a fresh clone, the app automatically opens the bundled sample. It has
+20 stations, hourly rates, historical snapshots and precomputed Accuracy
+results. Explore and Availability need an internet connection to the
+Bluebikes live feed.
+
+The API selects `BLUEBIKE_DB` if set, otherwise `data/bluebikes.db` if it
+contains stations, otherwise `data/sample.db`. The
+[health endpoint](http://127.0.0.1:8000/health) reports the selected database.
+To use the sample alongside a full database, launch the API with
+`BLUEBIKE_DB=data/sample.db` from the `BlueBike` folder.
+
+## Demo walkthrough
+
+Use a full database with saved backtest results to show the numbers in this README.
+
+1. Open **Explore** and select **Forsyth St at Huntington Ave (B32062)**. Show
+   the live bikes, e-bikes and empty docks.
+2. Open **Availability**, select the same station and enter a time about 30
+   minutes ahead. Select **Check availability**. Point to the hourly departure
+   and arrival rates below the two probability cards.
+3. Open **Accuracy → All stations → All → A bike**. Show the model and baseline
+   Brier scores. Scroll for calibration and the horizon chart. Choose **An
+   empty dock** to see the corresponding dock results.
+
+Load Accuracy before presenting so the results are cached. Choose the target
+time shortly before the demo because the prediction must be in the future.
+The live counts and probabilities will change.
+
+## Team and system features
+
+| Part | Owner | Feature and API | Tests | Pull requests |
+|---|---|---|---|---|
+| 0 | Kai Hamazaki | Station metadata, trip history and historical count ingestion, `GET /stations` | [Trip processing](tests/test_trips.py), [GBFS and database](tests/test_gbfs_and_db.py) | [Explorer and data foundation](https://github.com/lovefrosty/ds3500-final-project/pull/3) |
+| 1 | Kai Hamazaki | Station Explorer and shared live feed cache, `GET /stations/{id}/status` | [Live inventory and cache](tests/test_explorer.py) | [Station Explorer](https://github.com/lovefrosty/ds3500-final-project/pull/3) |
+| 2 | Arnav Bose | Hourly departure and arrival model, `GET /forecast` | [Hourly forecast and endpoint](tests/test_forecast.py) | [Forecast API and tests](https://github.com/lovefrosty/ds3500-final-project/pull/5), [trained model](https://github.com/lovefrosty/ds3500-final-project/pull/6) |
+| 3 | Padraig Judge | Simulation and bike and dock probabilities, `GET /availability` | [Simulation and same-day validation](tests/test_availability.py) | [Availability](https://github.com/lovefrosty/ds3500-final-project/pull/7) |
+| 4 | Khanh Hoang | Historical replay, scores and calibration, `GET /accuracy` and `GET /accuracy/summary` | [Replay, scoring and endpoints](tests/test_accuracy.py) | [Backtest and accuracy API](https://github.com/lovefrosty/ds3500-final-project/pull/4), [accuracy tests and polish](https://github.com/lovefrosty/ds3500-final-project/pull/10) |
+
+The team integrated all four features into one Streamlit app. Follow-up work
+[stored the hourly model in SQLite](https://github.com/lovefrosty/ds3500-final-project/pull/9),
+[combined Forecast and Availability](https://github.com/lovefrosty/ds3500-final-project/pull/11),
+and [polished the mobile layout](https://github.com/lovefrosty/ds3500-final-project/pull/13).
+
+### Live station state
+
+One GBFS status request covers the network. FastAPI caches it for 60 seconds.
+Explore and Availability share the live lookup. Explore shows bikes, e-bikes,
+empty docks and station status. Availability uses the same data as its starting
+state.
+
+### Demand model
+
+One SQL query averages hourly departures and arrivals by station, weekday and
+hour and stores the two rates in `rate_model`. If a station/time combination is
+missing, it uses the all-station average for that weekday and hour.
+
+To check the rate model, we fit on May–August 2026 and scored 90,288 station-hours
+in the held-out window (Oct 1–6 in the project dataset). Against a baseline of
+each station's overall hourly average, departure mean absolute error fell from
+1.264 to 0.886 bikes per station-hour. Arrival error fell from 1.276 to 0.877.
+The final rate table uses trips through Oct 6, before the historical
+availability evaluation begins.
+
+### Availability simulation
+
+For each minute in the wait, draw separate Poisson counts for departures and
+arrivals using the applicable hourly rates divided by 60. Add the simulated
+arrivals, subtract the simulated departures, and clip the count between zero
+and the usable capacity (starting bikes plus empty docks). Rates change at
+hour boundaries. After 2,000 simulations, report the fractions of runs that
+end with at least one bike and at least one empty dock, respectively.
+
+Predictions are limited to later the same day in Boston time. The cards round
+the percentages and display values that round to 0% and 100% as `<1%` and
+`99.9%`. Successful live forecasts are saved to `predictions`.
+
+### Historical backtest
+
+Use a historical station snapshot as the starting count and compare the
+prediction with the nearest snapshot within ten minutes of the target time.
+Start times are sampled every three hours from 6 a.m. to 9 p.m. in Boston.
+The backtest
+covers 30 minutes, 1 hour, 3 hours, 6 hours and 12 hours ahead and skips cases
+that cross midnight, lack a nearby snapshot, or start at a station with no
+usable slots.
+
+The backtest uses the same simulation logic with 500 runs per case for speed.
+It writes to `backtest_results`. The **persistence baseline** predicts that
+the station will have a bike or dock later if it has one at the start.
+
+## Full-data results
+
+Station-count snapshots from Oct 7 to Dec 3, 2026 yielded **608,028
+station/start/horizon cases across 594 stations**. Each case scores both
+outcomes. The **Brier score** averages the squared difference between the
+forecast probability and what happened (1 if available, 0 otherwise).
+Lower is better.
+
+| Outcome | Model Brier score | Persistence | Observed availability |
+|---|---:|---:|---:|
+| At least one bike | **0.037** | 0.065 | 93.7% |
+| At least one empty dock | **0.030** | 0.051 | 95.3% |
+
+| Bike forecast horizon | 30 min | 1 h | 3 h | 6 h | 12 h |
+|---|---:|---:|---:|---:|---:|
+| Model Brier score | **0.0241** | **0.0307** | **0.0441** | **0.0509** | **0.0514** |
+| Persistence | 0.0325 | 0.0451 | 0.0775 | 0.1012 | 0.1124 |
+
+- The model beat persistence at each tested horizon for bikes and docks.
+  The 12-hour result is based on same-day cases that had enough history.
+- In the 70–80% bike probability bucket, the average prediction was 75% and
+  a bike was available 77% of the time. In the under-10% bucket, the average
+  prediction was 4% and observed availability was 12%.
+- Bike Brier scores were 0.052 in the busier group and 0.022 in the quieter
+  group. The app groups stations by average hourly trip activity.
+
+The Accuracy screen filters the headline scores and calibration by station and
+horizon. The horizon and busy/quiet charts summarize all stations for the
+selected outcome.
+
+## Limitations
+
+- Rebalancing trucks can change counts without any corresponding rider trips.
+  The model does not have truck data and only predicts through the current day.
+- Poisson draws use separate arrival and departure rates. Bunched trips after a
+  train or event can depart from those assumptions. The model also lacks weather
+  and seasonal features.
+- The backtest covers about eight weeks. Snapshot coverage was thinner after
+  Nov 22, and the low-probability bike estimates were too pessimistic in this
+  sample.
+
+## Reproduce the full-data demo
+
+The full database is generated locally as `data/bluebikes.db` (about 700 MB with
+the backtest). Build it from `BlueBike` using the environment from Quick start.
+
+```bash
+export BLUEBIKE_DB="$PWD/data/bluebikes.db"
 python scripts/load_stations.py
 python scripts/build_flows.py 202605 202606 202607 202608 202610
 python scripts/import_bu_logs.py --start 2026-10-07 --end 2026-12-03
@@ -180,89 +175,39 @@ python scripts/train_model.py
 python scripts/run_backtest.py
 ```
 
-- Trip files come from the [Bluebikes trip archive](https://s3.amazonaws.com/hubway-data/)
-  and are cached in `data/raw/`. The month list reproduces the project's
-  training and evaluation dataset.
-- The [BU BA780 station logger](https://github.com/AdhamKhouly/bluebikes-logger)
-  captured station counts roughly every ten minutes. The fixed CSVs are
-  included in `data/raw/bu-logs/`. Coverage is thinner after Nov 22.
-- A full backtest can take tens of minutes. A teammate's database with
-  populated Accuracy results is ready to use.
-- To replace the bundled sample after rebuilding the full database, run
-  `python scripts/make_sample_db.py`, then
-  `BLUEBIKE_DB=data/sample.db python scripts/run_backtest.py`.
+The full database can also be copied from a teammate who has it. Start both
+servers as in Quick start and check the API's selected database. The month
+list reproduces the original dataset. The full backtest
+can take tens of minutes, and scores can vary slightly on reruns. After
+rebuilding the model or backtest, restart the API and Streamlit to clear their
+caches.
 
-## Run the app
-
-In two terminals in the `BlueBike` folder, start the API and Streamlit.
-
-```bash
-python3 -m uvicorn api.main:app --port 8000
-```
-
-```bash
-python3 -m streamlit run app/Home.py
-```
-
-Open [the app](http://localhost:8501) or [the API docs](http://127.0.0.1:8000/docs).
-Starting Streamlit from `BlueBike` picks up `.streamlit/config.toml`.
-
-The API uses `BLUEBIKE_DB` when set, then `data/bluebikes.db` if it has
-station data, then `data/sample.db`. The [health endpoint](http://127.0.0.1:8000/health)
-reports the selected database. Rerun `python scripts/run_backtest.py` after
-changing the data or model, with the same database selected as the API.
-Restart the API and Streamlit after rebuilding to clear their caches.
-
-## Project layout
-```
-api/            FastAPI app: one router file per feature (api/routers/)
-app/            Streamlit app
-  Home.py         app shell: phone frame, top bar, bottom tabs, home screen
-  style.css       phone layout and cards (colors and fonts: .streamlit/config.toml)
-  api_client.py   how the pages call the API
-  pages/          one file per screen; no styling code of their own
-bluebike/       the logic: live feed, model, simulation, accuracy check, database
-scripts/        build the database, the model and the backtest results
-db/schema.sql   every table
-tests/          pytest tests, one file per part
-data/           sample.db (in the repo), bluebikes.db and raw downloads (not in the repo)
-```
-
-## Tests
-```bash
-pytest          # 75 tests
-```
+To regenerate the bundled sample from the full database, run
+`python scripts/make_sample_db.py`, then
+`BLUEBIKE_DB=data/sample.db python scripts/run_backtest.py`.
 
 ## Data sources
-- Bluebikes trip history and station data: https://bluebikes.com/system-data
-- Live station status (GBFS): https://gbfs.bluebikes.com/gbfs/gbfs.json
-- Historical station status, Oct 7 – Dec 3, 2026: logged by Adham Elkhouly and the BU BA780
-  "Running on Empty" team, https://github.com/AdhamKhouly/bluebikes-logger.
-  The daily CSVs are included in `data/raw/bu-logs/`.
-- Bluebikes data is used under the Bluebikes Data License Agreement
-  (https://bluebikes.com/data-license-agreement) for non-commercial analysis.
 
-## Limitations
-- The model doesn't see rebalancing trucks that move bikes between stations.
-- Predictions are same-day only (up to midnight tonight). Within the day, an
-  unexpected truck visit can still make a prediction wrong, most often at busy hubs.
-- Very low chances run a little low: when we say under 10%, it happens about 12% of the time.
-- Station-count history (what Part 4 checks our predictions against) covers only
-  ~8 weeks (mostly October–November), so a few unusual days (a warm evening, a game,
-  a holiday week) can move the accuracy results noticeably. Fall and early-winter
-  patterns may also differ from mid-winter.
+- [Bluebikes system data](https://bluebikes.com/system-data),
+  [trip archive](https://s3.amazonaws.com/hubway-data/) and
+  [live GBFS station feed](https://gbfs.bluebikes.com/gbfs/gbfs.json).
+  The trip downloads are cached in `data/raw/`.
+- The BU BA780 [Running on Empty team](https://github.com/qigrace-ui/bluebikes-running-on-empty)
+  [station logger](https://github.com/AdhamKhouly/bluebikes-logger) recorded
+  the roughly 10-minute station snapshots. The fixed CSVs are committed in
+  `data/raw/bu-logs/`.
+- [Bluebikes Data License Agreement](https://bluebikes.com/data-license-agreement).
 
-## What we would try next
-- **Month, weather, events.** The model knows the station, the day of week and the hour.
-  It does not know the season, the weather, or that there is a game on, and all three
-  move demand. Adding a month term is the cheapest next step; weather needs another data
-  source.
-- **Flows between stations.** Right now every station is predicted on its own. But an
-  arrival at one station is a departure from another, ten or twenty minutes earlier, so
-  stations are not independent. The raw trip files have the start station, end station
-  and both times, so a station-to-station model (how many people ride from A to B at this
-  hour, and how long it takes) is measurable from data we already have.
-- **A curve instead of one time.** Show the chance every 15 minutes up to midnight, so
-  someone can choose when to leave instead of guessing their arrival time.
-- **Trucks.** Detect truck visits from the snapshot jumps and either model them or report
-  accuracy separately for the stations that get restocked.
+## Code and tests
+
+| Path | Purpose |
+|---|---|
+| `api/routers/` | FastAPI endpoints |
+| `app/` | Streamlit interface and HTTP client |
+| `bluebike/` | Feed, model, simulation and backtest logic |
+| `scripts/` | Database build, model training and historical replay |
+| `db/schema.sql` | SQLite schema |
+| `tests/` | Unit and API tests |
+| [CONTRACTS.md](CONTRACTS.md) | Shared schema, function signatures and API contracts |
+
+Run `python -m pytest -q` from `BlueBike`.
