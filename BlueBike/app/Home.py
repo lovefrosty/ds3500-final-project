@@ -67,11 +67,15 @@ def home():
             st.page_link(page, label=page.title, icon=page.icon)
             st.caption(blurb)
 
-    if api_get("/health"):
+    health = api_get("/health")
+    if health:
         st.html(
             f'<div class="status"><span class="status-dot"></span>Live · '
             f"{len(station_options()):,} stations</div>"
         )
+        if health.get("database", "").endswith("sample.db"):
+            st.caption("Running on the sample data in the repo (20 busiest stations). "
+                       "See the README to build the full data.")
 
 
 home_page = st.Page(home, title="Home", icon=":material/home:", default=True)

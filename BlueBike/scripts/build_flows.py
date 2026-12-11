@@ -19,6 +19,7 @@ from datetime import date
 import pandas as pd
 
 from bluebike.config import RAW_DIR, TRIP_BASE_URL, TRIP_FILE_NAMES
+from bluebike.config import BUILD_DB_PATH
 from bluebike.db import get_connection
 from bluebike.gbfs import _ssl_context
 from bluebike.trips import clean_trips, hourly_flows
@@ -101,7 +102,7 @@ def main() -> None:
     args = parser.parse_args()
     months = args.months or default_months()
 
-    conn = get_connection()
+    conn = get_connection(BUILD_DB_PATH)  # the full database, never the sample
     built = 0
     for ym in months:
         path = download(ym)

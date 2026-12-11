@@ -29,6 +29,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from bluebike.config import RAW_DIR
+from bluebike.config import BUILD_DB_PATH
 from bluebike.db import get_connection
 from bluebike.gbfs import _ssl_context
 
@@ -97,7 +98,7 @@ def main() -> None:
                         help="last UTC day, YYYY-MM-DD (default: yesterday)")
     args = parser.parse_args()
 
-    conn = get_connection()
+    conn = get_connection(BUILD_DB_PATH)  # the full database, never the sample
     gbfs_to_code = {r["gbfs_id"]: r["station_id"]
                     for r in conn.execute("SELECT gbfs_id, station_id FROM stations")}
     if not gbfs_to_code:
